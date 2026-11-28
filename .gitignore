@@ -1,0 +1,6 @@
+/target
+/dist
+*.app
+*.dmg
+*.bin
+.DS_Store
