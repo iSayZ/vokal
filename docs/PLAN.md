@@ -235,6 +235,11 @@ Chaque jalon se termine par une démo qui marche.
   - ✅ touche de dictée au choix : ⌥ droite / ⌥ gauche / ⌘ droite / ⌃ droite / ⇧ droite / fn, modifiable à chaud ;
   - ✅ libération du modèle après inactivité (5 min à 1 h, 15 min par défaut) : 833 Mo → 173 Mo ; rechargement pendant la dictée suivante, sans délai perceptible ;
   - ✅ historique optionnel (désactivé par défaut), limité aux N dernières dictées, effacé quand on le désactive.
+- **1.3 (partage) :**
+  - ✅ assistant de bienvenue (micro, accessibilité avec détection automatique, touche, essai guidé, lancement au démarrage) ;
+  - ✅ mise en route de l'IA locale sans Terminal (téléchargement d'Ollama, modèle téléchargé depuis Vokal avec progression) ;
+  - ✅ icônes vectorielles (Lucide) à la place des emojis ;
+  - ✅ scripts de signature Developer ID + notarisation (en attente du certificat).
 - **V3 :** réglages par application, ou « Power Mode » (ex. dans Slack : ton familier ; dans Mail : formel ; dans VS Code : sans mise en forme) ; prompts de reformulation personnalisables.
 - **Plus tard :** modèles plus légers pour les Mac à 8 Go, commandes vocales (« nouvelle ligne », « point »).
 

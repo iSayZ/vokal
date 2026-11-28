@@ -139,6 +139,11 @@ impl Controller {
         self.engine.reload(model);
     }
 
+    /// État du modèle, indépendamment des autorisations.
+    pub fn engine_status(&self) -> &Status {
+        &self.engine_status
+    }
+
     pub fn set_idle_unload(&self, after: Option<Duration>) {
         self.engine.set_idle_unload(after);
     }

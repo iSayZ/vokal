@@ -33,23 +33,21 @@ Les réglages s'ouvrent depuis l'icône de la barre des menus › **Réglages…
 ## Installation
 
 1. Ouvre `Vokal-<version>.dmg` et glisse **Vokal** dans **Applications**.
-2. Lance Vokal. Au premier lancement :
-   - autorise le **micro** et l'**accessibilité** (Réglages Système › Confidentialité et sécurité) ;
-   - le modèle de transcription (≈ 550 Mo) se télécharge une seule fois.
-3. Quand le menu de l'icône affiche « Prêt », maintiens ⌥ droite et parle.
+2. Lance Vokal : un **assistant de bienvenue** guide les autorisations (micro, accessibilité), le choix de la touche et un premier essai. Le modèle de transcription (≈ 550 Mo) se télécharge pendant ce temps, une seule fois.
+3. C'est prêt : maintiens ⌥ droite et parle. (L'assistant se relance depuis Réglages › À propos.)
 
-> **Sur un autre Mac** : Vokal est signé avec un certificat personnel, pas par Apple. La première fois, fais **clic droit › Ouvrir** sur l'app (ou Réglages Système › Confidentialité et sécurité › « Ouvrir quand même »).
+> **Sur un autre Mac** : un DMG produit avec un certificat *Developer ID* est notarisé par Apple et s'ouvre sans alerte (voir « Distribuer »). Signé avec le certificat local « Vokal Dev », il faut passer par Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
 
 Prérequis : Mac Apple Silicon (M1 ou plus récent), macOS 13 ou plus, ~2 Go de mémoire libre.
 
 ## Reformulation par IA locale (optionnel)
 
-```bash
-brew install ollama && brew services start ollama
-ollama pull qwen3:4b-instruct   # 2,5 Go
-```
+Tout se fait depuis Réglages › **IA locale**, sans Terminal :
+1. **Télécharger Ollama** (gratuit), l'installer et le lancer une fois ;
+2. **Télécharger le modèle d'IA** (qwen3:4b-instruct, 2,5 Go) depuis Vokal, avec barre de progression ;
+3. activer « Reformuler le texte avec l'IA » (ou depuis le menu de l'icône).
 
-Puis Réglages › **IA locale** › « Reformuler le texte avec l'IA » (ou depuis le menu de l'icône). Ajoute ~0,5 s par dictée ; si Ollama ne répond pas, le texte est collé sans reformulation.
+(Équivalent en ligne de commande : `brew install ollama && brew services start ollama && ollama pull qwen3:4b-instruct`.) Ajoute ~0,5 s par dictée ; si Ollama ne répond pas, le texte est collé sans reformulation.
 
 > Un mode « correction seule » (homophones vert/verre…) a été évalué puis écarté : Whisper les gère déjà en contexte, et un petit modèle ajoutait des fautes. Bancs d'essai : `tools/eval_enhance.py`, `tools/eval_rewrite.py`.
 
@@ -74,6 +72,17 @@ Prérequis : Xcode, [Homebrew](https://brew.sh), puis `brew install rustup cmake
 ./packaging/build-dmg.sh            # → dist/Vokal-<version>.dmg
 cargo test                          # tests
 ```
+
+### Distribuer
+
+Avec un compte Apple Developer : crée un certificat **Developer ID Application** (Xcode › Réglages › Comptes › Gérer les certificats), puis une fois :
+
+```bash
+xcrun notarytool store-credentials vokal-notary --apple-id <Apple ID> --team-id <TEAMID> --password <mot de passe pour app>
+./packaging/build-dmg.sh   # signe avec Developer ID, notarise et agrafe le ticket Apple
+```
+
+Le mot de passe pour app se crée sur [account.apple.com](https://account.apple.com) › Connexion et sécurité. Les icônes de l'interface viennent de [Lucide](https://lucide.dev) (licence ISC).
 
 La signature avec un certificat fixe permet à macOS de conserver les autorisations (micro, accessibilité) d'un build à l'autre.
 

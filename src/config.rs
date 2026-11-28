@@ -49,6 +49,8 @@ pub struct Config {
     pub ai_rewrite: bool,
     /// Modèle Ollama utilisé pour la reformulation.
     pub ai_model: String,
+    /// Assistant de premier lancement terminé (ou fermé).
+    pub onboarding_done: bool,
 }
 
 impl Default for Config {
@@ -67,6 +69,7 @@ impl Default for Config {
             launch_at_login: false,
             ai_rewrite: false,
             ai_model: crate::enhance::DEFAULT_MODEL.into(),
+            onboarding_done: false,
         }
     }
 }

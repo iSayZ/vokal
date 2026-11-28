@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use objc2::MainThreadMarker;
 use serde_json::json;
-use settings::{Message, SettingsWindow};
+use settings::{Message, Page, SettingsWindow};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
@@ -34,8 +34,13 @@ enum AppEvent {
     Key(KeyEvent),
     Engine(EngineEvent),
     Settings(Message),
+    Onboarding(Message),
+    /// Téléchargement d'un modèle Ollama : progression envoyée aux réglages.
+    Pull(serde_json::Value),
 }
 
+/// Rafraîchissement de l'assistant de premier lancement (autorisations).
+const ONBOARDING_POLL: Duration = Duration::from_millis(250);
 /// Intervalle de vérification de l'autorisation d'accessibilité.
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
 /// Rafraîchissement de la fenêtre flottante (~30 images/s).
@@ -194,6 +199,16 @@ fn apply_dictionary(dict: &Dictionary, controller: &mut Controller) {
     controller.options.replacements = dict.pairs();
 }
 
+/// État d'Ollama pour les réglages.
+fn ollama_state() -> serde_json::Value {
+    let models = vokal::enhance::installed_models();
+    json!({
+        "running": models.is_some(),
+        "models": models.unwrap_or_default(),
+        "default_model": vokal::enhance::DEFAULT_MODEL,
+    })
+}
+
 /// État complet envoyé à la page de réglages.
 fn settings_state(
     cfg: &Config,
@@ -201,7 +216,6 @@ fn settings_state(
     history: &History,
     accessibility: bool,
 ) -> serde_json::Value {
-    let ollama = vokal::enhance::installed_models();
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "config": cfg,
@@ -225,11 +239,7 @@ fn settings_state(
         "microphones": audio::input_devices(),
         "history": history.entries,
         "history_sizes": history::SIZES,
-        "ollama": {
-            "running": ollama.is_some(),
-            "models": ollama.unwrap_or_default(),
-            "default_model": vokal::enhance::DEFAULT_MODEL,
-        },
+        "ollama": ollama_state(),
         "permissions": {
             "accessibility": accessibility,
             "microphone": permissions::microphone_status() == permissions::Microphone::Authorized,
@@ -261,20 +271,76 @@ fn install_app_menu() -> Result<Menu> {
     Ok(bar)
 }
 
+/// Ouvre une fenêtre WebKit (ou la remet au premier plan si elle existe).
+fn open_page<T>(
+    slot: &mut Option<SettingsWindow>,
+    target: &tao::event_loop::EventLoopWindowTarget<T>,
+    page: Page,
+    on_message: impl Fn(Message) + 'static,
+) {
+    if let Some(s) = slot {
+        s.focus();
+        return;
+    }
+    match SettingsWindow::open(target, page, on_message) {
+        Ok(s) => *slot = Some(s),
+        Err(e) => tracing::error!("Ouverture de la fenêtre : {e:#}"),
+    }
+}
+
 fn open_settings<T>(
     settings: &mut Option<SettingsWindow>,
     target: &tao::event_loop::EventLoopWindowTarget<T>,
     send: &Arc<impl Fn(AppEvent) + Send + Sync + 'static>,
 ) {
-    if let Some(s) = settings {
-        s.focus();
-        return;
-    }
     let send = send.clone();
-    match SettingsWindow::open(target, move |m| send(AppEvent::Settings(m))) {
-        Ok(s) => *settings = Some(s),
-        Err(e) => tracing::error!("Fenêtre de réglages : {e:#}"),
-    }
+    open_page(settings, target, settings::SETTINGS, move |m| {
+        send(AppEvent::Settings(m))
+    });
+}
+
+fn open_onboarding<T>(
+    onboarding: &mut Option<SettingsWindow>,
+    target: &tao::event_loop::EventLoopWindowTarget<T>,
+    send: &Arc<impl Fn(AppEvent) + Send + Sync + 'static>,
+) {
+    let send = send.clone();
+    open_page(onboarding, target, settings::ONBOARDING, move |m| {
+        send(AppEvent::Onboarding(m))
+    });
+}
+
+/// État envoyé à l'assistant de premier lancement.
+fn onboarding_state(
+    cfg: &Config,
+    controller: &Controller,
+    accessibility: bool,
+) -> serde_json::Value {
+    let mic = match permissions::microphone_status() {
+        permissions::Microphone::Authorized => "authorized",
+        permissions::Microphone::Denied => "denied",
+        permissions::Microphone::NotDetermined => "undetermined",
+    };
+    let engine = match controller.engine_status() {
+        Status::Downloading { label, progress } => {
+            json!({ "state": "downloading", "label": label, "progress": progress })
+        }
+        Status::Ready | Status::Asleep => json!({ "state": "ready" }),
+        Status::Error(e) => json!({ "state": "error", "error": e }),
+        _ => json!({ "state": "loading" }),
+    };
+    let status = controller.status();
+    json!({
+        "mic": mic,
+        "accessibility": accessibility,
+        "engine": engine,
+        "recording": status == Status::Recording,
+        "transcribing": status == Status::Transcribing,
+        "hotkey": cfg.hotkey,
+        "hotkeys": Hotkey::ALL.iter()
+            .map(|h| json!({ "id": h.id(), "label": h.label() }))
+            .collect::<Vec<_>>(),
+    })
 }
 
 fn reveal(path: std::path::PathBuf) {
@@ -286,8 +352,8 @@ fn main() -> Result<()> {
     init_logging();
     tracing::info!("Démarrage de Vokal v{}", env!("CARGO_PKG_VERSION"));
 
-    let first_launch = !Config::path().exists();
     let mut cfg = Config::load();
+    let show_onboarding = !cfg.onboarding_done || std::env::args().any(|a| a == "--onboarding");
     // L'état réel du lancement au démarrage fait foi.
     cfg.launch_at_login = autostart::is_enabled();
     sounds::set_enabled(cfg.sounds);
@@ -422,6 +488,9 @@ fn main() -> Result<()> {
     let mut tray: Option<TrayIcon> = None;
     let mut overlay: Option<Overlay> = None;
     let mut settings: Option<SettingsWindow> = None;
+    let mut onboarding: Option<SettingsWindow> = None;
+    let mut onboarding_pushed = String::new();
+    let mut accessibility_prompted = false;
     let mut tap_running = false;
     let mut last_status = Status::Starting;
     let mut last_key = cfg.hotkey();
@@ -451,13 +520,15 @@ fn main() -> Result<()> {
                 }
                 let mtm = MainThreadMarker::new().expect("thread principal");
                 overlay = Some(Overlay::new(mtm, vokal::app::LEVEL_HISTORY));
-                // Demande l'autorisation (boîte de dialogue macOS) si elle manque.
-                permissions::accessibility_granted(true);
-                permissions::request_microphone();
-                if first_launch {
-                    cfg.save();
+                if show_onboarding {
+                    // L'assistant demande les autorisations, étape par étape.
+                    open_onboarding(&mut onboarding, target, &send);
+                } else {
+                    // Demande les autorisations (boîtes de dialogue macOS) si elles manquent.
+                    permissions::accessibility_granted(true);
+                    permissions::request_microphone();
                 }
-                if first_launch || std::env::args().any(|a| a == "--settings") {
+                if std::env::args().any(|a| a == "--settings") {
                     open_settings(&mut settings, target, &send);
                 }
             }
@@ -485,6 +556,9 @@ fn main() -> Result<()> {
                     if let Some(s) = &settings {
                         s.call("history", &json!(history.entries));
                     }
+                }
+                if let (Some(o), EngineEvent::Transcribed { text, .. }) = (&onboarding, &e) {
+                    o.call("transcribed", &json!(text));
                 }
                 controller.on_engine(e)
             }
@@ -534,6 +608,41 @@ fn main() -> Result<()> {
                     }
                 }
                 Message::Copy { text } => paste::copy(&text),
+                Message::Onboarding => {
+                    onboarding_pushed.clear();
+                    open_onboarding(&mut onboarding, target, &send);
+                }
+                Message::OllamaStatus => {
+                    if let Some(s) = &settings {
+                        s.call("ollama", &ollama_state());
+                    }
+                }
+                Message::OllamaPull { model } => {
+                    let send = send.clone();
+                    std::thread::spawn(move || {
+                        let last = std::cell::Cell::new(-1.0f32);
+                        let result = vokal::enhance::pull(&model, |frac, status| {
+                            // Une mise à jour par pour cent suffit.
+                            let f = frac.unwrap_or(-1.0);
+                            if (f - last.get()).abs() >= 0.01 || frac.is_none() {
+                                last.set(f);
+                                send(AppEvent::Pull(
+                                    json!({ "progress": frac, "status": status }),
+                                ));
+                            }
+                        });
+                        let done = match result {
+                            Ok(()) => json!({ "done": true }),
+                            Err(e) => {
+                                tracing::error!("Téléchargement du modèle d'IA : {e:#}");
+                                json!({ "error": format!("{e:#}") })
+                            }
+                        };
+                        send(AppEvent::Pull(done));
+                    });
+                }
+                // Messages propres à l'assistant.
+                Message::RequestMicrophone | Message::Hotkey { .. } | Message::Finish { .. } => {}
                 Message::HistoryDelete { at } => {
                     history.remove(at);
                     if let Some(s) = &settings {
@@ -556,6 +665,11 @@ fn main() -> Result<()> {
                     "accessibility" => permissions::open_accessibility_settings(),
                     "microphone" => permissions::open_microphone_settings(),
                     "data" => reveal(paths::data_dir()),
+                    "ollama_download" => {
+                        let _ = std::process::Command::new("open")
+                            .arg("https://ollama.com/download")
+                            .spawn();
+                    }
                     "logs" => reveal(
                         dirs::home_dir()
                             .unwrap_or_default()
@@ -564,6 +678,49 @@ fn main() -> Result<()> {
                     _ => {}
                 },
             },
+            Event::UserEvent(AppEvent::Pull(p)) => {
+                if let Some(s) = &settings {
+                    s.call("pull", &p);
+                    if p.get("done").is_some() {
+                        s.call("ollama", &ollama_state());
+                        warm_up_ai(cfg.rewrite_model());
+                    }
+                }
+            }
+            Event::UserEvent(AppEvent::Onboarding(m)) => match m {
+                Message::Ready => onboarding_pushed.clear(), // renvoie l'état
+                Message::RequestMicrophone => permissions::request_microphone(),
+                Message::Open { what } => match what.as_str() {
+                    // 1er clic : la demande de macOS (ajoute Vokal à la liste) ;
+                    // ensuite : directement la page des Réglages Système.
+                    "accessibility_prompt" if !accessibility_prompted => {
+                        accessibility_prompted = true;
+                        permissions::accessibility_granted(true);
+                    }
+                    "accessibility_prompt" | "accessibility" => {
+                        permissions::open_accessibility_settings()
+                    }
+                    "microphone" => permissions::open_microphone_settings(),
+                    _ => {}
+                },
+                Message::Hotkey { id } => {
+                    let mut new = cfg.clone();
+                    new.hotkey = id;
+                    apply_config(&mut cfg, new, &mut controller, &mut history, &ui);
+                }
+                Message::Finish { launch_at_login } => {
+                    let mut new = cfg.clone();
+                    new.launch_at_login = launch_at_login;
+                    new.onboarding_done = true;
+                    apply_config(&mut cfg, new, &mut controller, &mut history, &ui);
+                    onboarding = None;
+                    message = Some((
+                        format!("Vokal est prêt — {} pour dicter", cfg.hotkey().label()),
+                        Instant::now(),
+                    ));
+                }
+                _ => {}
+            },
             Event::WindowEvent {
                 window_id,
                 event: WindowEvent::CloseRequested,
@@ -571,6 +728,18 @@ fn main() -> Result<()> {
             } => {
                 if settings.as_ref().is_some_and(|s| s.id() == window_id) {
                     settings = None;
+                }
+                if onboarding.as_ref().is_some_and(|s| s.id() == window_id) {
+                    // Assistant fermé avant la fin : on ne le remontre pas, mais
+                    // les autorisations manquantes sont demandées à l'ancienne.
+                    onboarding = None;
+                    if !cfg.onboarding_done {
+                        let mut new = cfg.clone();
+                        new.onboarding_done = true;
+                        apply_config(&mut cfg, new, &mut controller, &mut history, &ui);
+                    }
+                    permissions::accessibility_granted(true);
+                    permissions::request_microphone();
                 }
             }
             // Mise à jour de l'interface une fois par tour de boucle.
@@ -633,6 +802,16 @@ fn main() -> Result<()> {
             message = None;
         }
 
+        // Assistant : état envoyé quand il change.
+        if let Some(o) = &onboarding {
+            let state = onboarding_state(&cfg, &controller, tap_running);
+            let text = state.to_string();
+            if text != onboarding_pushed {
+                o.call("state", &state);
+                onboarding_pushed = text;
+            }
+        }
+
         // Fenêtre flottante.
         if let Some(o) = overlay.as_mut() {
             let (committed, tentative) = controller.preview();
@@ -657,6 +836,8 @@ fn main() -> Result<()> {
 
         *control_flow = if controller.is_busy() || message.is_some() {
             ControlFlow::WaitUntil(Instant::now() + FRAME)
+        } else if onboarding.is_some() {
+            ControlFlow::WaitUntil(Instant::now() + ONBOARDING_POLL)
         } else if !tap_running {
             ControlFlow::WaitUntil(Instant::now() + PERMISSION_POLL)
         } else {

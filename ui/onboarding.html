@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bienvenue dans Vokal</title>
+<style>
+  :root {
+    --text: #f4f3ff; --muted: #a9a6c9; --line: rgba(255,255,255,.10); --card: rgba(255,255,255,.055);
+    --n1: #C084FC; --n2: #818CF8; --n3: #22D3EE; --ok: #34d399; --bad: #fb7185; --rec: #ff4d5e;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: var(--text);
+    background: radial-gradient(120% 90% at 50% 0%, #2A2470 0%, #14123A 55%, #08080F 100%);
+    overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  /* Zone de déplacement de la fenêtre (barre de titre transparente). */
+  .drag { position: fixed; inset: 0 0 auto 0; height: 34px; -webkit-app-region: drag; }
+
+  .wrap { position: absolute; inset: 34px 0 0 0; display: flex; flex-direction: column; }
+  .stage { flex: 1; position: relative; }
+  .step {
+    position: absolute; inset: 0; padding: 18px 64px 0; display: flex; flex-direction: column;
+    align-items: center; text-align: center; opacity: 0; transform: translateX(28px);
+    transition: opacity .35s ease, transform .35s ease; pointer-events: none;
+  }
+  .step.active { opacity: 1; transform: none; pointer-events: auto; }
+  .step.past { transform: translateX(-28px); }
+
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -.3px; margin: 14px 0 8px; }
+  h1 .neon { background: linear-gradient(90deg, var(--n1), var(--n2), var(--n3));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p.lead { color: var(--muted); font-size: 15px; max-width: 470px; margin: 0 auto 22px; }
+
+  .icon { width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; flex: none; margin-top: 14px;
+    background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 10px 30px rgba(99,102,241,.25); }
+  .icon svg { width: 32px; height: 32px; fill: none; stroke: url(#ig); stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 6px rgba(129,140,248,.55)); }
+  .pill svg { width: 14px; height: 14px; fill: none; stroke: url(#ig); stroke-width: 2; stroke-linecap: round;
+    stroke-linejoin: round; vertical-align: -2px; margin-right: 5px; }
+  .logo { width: 128px; height: 128px; margin-top: 30px; filter: drop-shadow(0 10px 40px rgba(129,140,248,.45)); }
+  .logo .bar { transform-box: fill-box; transform-origin: center; animation: wave 1.6s ease-in-out infinite; }
+  @keyframes wave { 50% { transform: scaleY(.55); } }
+
+  .pills { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+  .pill { padding: 6px 12px; border-radius: 20px; background: var(--card); border: 1px solid var(--line);
+    color: var(--muted); font-size: 13px; }
+
+  .btn { all: unset; padding: 10px 22px; border-radius: 10px; font-weight: 600; text-align: center;
+    background: linear-gradient(90deg, var(--n1), var(--n2) 55%, var(--n3)); color: #0b0b1a;
+    box-shadow: 0 6px 24px rgba(129,140,248,.35); transition: filter .15s, opacity .2s; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn[disabled] { opacity: .35; pointer-events: none; box-shadow: none; }
+  .btn.ghost { background: var(--card); color: var(--text); border: 1px solid var(--line); box-shadow: none; font-weight: 500; }
+  .link { all: unset; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+  .link:hover { color: var(--text); }
+
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--line); margin: 0 0 14px; font-weight: 500; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.bad { background: var(--bad); }
+  .dot.wait { background: var(--n2); animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .actions { display: flex; gap: 10px; justify-content: center; align-items: center; }
+
+  .howto { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 8px 16px; margin-top: 14px; line-height: 1.45; color: var(--muted); font-size: 13px; max-width: 470px; }
+  .howto ol { margin: 4px 0; padding-left: 18px; }
+  .howto b { color: var(--text); font-weight: 600; }
+
+  /* Touches */
+  .keys { display: grid; grid-template-columns: repeat(3, 150px); gap: 10px; margin-top: 4px; }
+  .keycap { all: unset; height: 64px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+    border-bottom-width: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 19px; transition: border-color .15s, background .15s; }
+  .keycap small { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .keycap:hover { background: rgba(255,255,255,.09); }
+  .keycap.sel { border-color: var(--n2); background: rgba(129,140,248,.18); box-shadow: 0 0 0 1px var(--n2) inset; }
+  .kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line);
+    border-bottom-width: 2px; background: rgba(255,255,255,.08); font-weight: 600; color: var(--text); }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 14px; max-width: 470px; min-height: 38px; }
+
+  /* Essai */
+  .say { font-size: 15px; margin: 2px 0 14px; }
+  .say q { color: var(--text); font-weight: 600; }
+  textarea {
+    width: 100%; max-width: 520px; height: 110px; resize: none; border-radius: 12px; padding: 12px 14px;
+    background: rgba(0,0,0,.28); border: 1px solid var(--line); color: var(--text); outline: none;
+    font: 15px/1.5 -apple-system, sans-serif; -webkit-user-select: text; user-select: text;
+    transition: border-color .2s, box-shadow .2s;
+  }
+  textarea:focus { border-color: rgba(129,140,248,.6); }
+  textarea.rec { border-color: var(--rec); box-shadow: 0 0 0 4px rgba(255,77,94,.15); }
+  textarea.win { border-color: var(--ok); box-shadow: 0 0 0 4px rgba(52,211,153,.15); }
+  .live { min-height: 26px; margin-top: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .live .dot.rec { background: var(--rec); box-shadow: 0 0 10px var(--rec); animation: blink .9s infinite; }
+  .live.win { color: var(--ok); font-weight: 600; }
+
+  /* Récapitulatif */
+  .recap { width: 100%; max-width: 470px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    text-align: left; margin: 4px 0 14px; }
+  .recap .row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+  .recap .row + .row { border-top: 1px solid var(--line); }
+  .recap .row .k { width: 170px; flex: none; }
+  .recap .row .d { color: var(--muted); }
+  .switch-row { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 470px; padding: 10px 16px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; text-align: left; margin-bottom: 20px; }
+  .switch-row div { flex: 1; }
+  .switch-row small { display: block; color: var(--muted); font-size: 12px; }
+  .switch { position: relative; width: 40px; height: 23px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: rgba(255,255,255,.18); border-radius: 23px; transition: background .2s; }
+  .switch span::before { content: ""; position: absolute; width: 19px; height: 19px; left: 2px; top: 2px; background: #fff;
+    border-radius: 50%; transition: transform .2s; }
+  .switch input:checked + span { background: var(--n2); }
+  .switch input:checked + span::before { transform: translateX(17px); }
+
+  /* Pied : progression et téléchargement du modèle */
+  footer { height: 74px; padding: 0 28px; display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--line);
+    background: rgba(0,0,0,.18); }
+  .dots { display: flex; gap: 7px; }
+  .dots i { width: 7px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.2); transition: all .3s; }
+  .dots i.on { width: 22px; background: linear-gradient(90deg, var(--n1), var(--n3)); }
+  .model { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px;
+    justify-content: center; white-space: nowrap; }
+  .bar-bg { width: 90px; flex: none; height: 5px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .bar-fg { height: 100%; width: 0; background: linear-gradient(90deg, var(--n1), var(--n3)); transition: width .3s; }
+  footer .btn { min-width: 96px; flex: none; }
+</style>
+</head>
+<body>
+<div class="drag"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <radialGradient id="lbg" cx="50%" cy="30%" r="85%">
+      <stop offset="0" stop-color="#2A2470"/><stop offset=".6" stop-color="#14123A"/><stop offset="1" stop-color="#08080F"/>
+    </radialGradient>
+    <linearGradient id="lneon" gradientUnits="userSpaceOnUse" x1="260" x2="764">
+      <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="ig" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22">
+      <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
+    <symbol id="i-option" viewBox="0 0 24 24"><path d="M3 3h6l6 18h6"/><path d="M14 3h7"/></symbol>
+    <symbol id="i-badge" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+    <symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="stage">
+
+    <!-- 0. Bienvenue -->
+    <section class="step" data-step="welcome">
+      <svg class="logo" viewBox="100 100 824 824">
+        <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#lbg)" stroke="rgba(255,255,255,.12)" stroke-width="4"/>
+        <g fill="url(#lneon)">
+          <rect class="bar" style="animation-delay:-.0s" x="262" y="262" width="40" height="120" rx="20"/>
+          <rect class="bar" style="animation-delay:-.2s" x="319.5" y="319" width="40" height="190" rx="20"/>
+          <rect class="bar" style="animation-delay:-.4s" x="377" y="431" width="40" height="150" rx="20"/>
+          <rect class="bar" style="animation-delay:-.6s" x="434.5" y="483" width="40" height="230" rx="20"/>
+          <rect class="bar" style="animation-delay:-.8s" x="492" y="610" width="40" height="160" rx="20"/>
+          <rect class="bar" style="animation-delay:-1.0s" x="549.5" y="483" width="40" height="230" rx="20"/>
+          <rect class="bar" style="animation-delay:-1.2s" x="607" y="431" width="40" height="150" rx="20"/>
+          <rect class="bar" style="animation-delay:-1.4s" x="664.5" y="319" width="40" height="190" rx="20"/>
+          <rect class="bar" style="animation-delay:-1.6s" x="722" y="262" width="40" height="120" rx="20"/>
+        </g>
+      </svg>
+      <h1>Bienvenue dans <span class="neon">Vokal</span></h1>
+      <p class="lead">Parle, Vokal écrit à ta place — dans n'importe quelle app, là où se trouve ton curseur.</p>
+      <div class="pills">
+        <span class="pill"><svg class=""><use href="#i-lock"/></svg>100 % sur ton Mac</span>
+        <span class="pill"><svg class=""><use href="#i-zap"/></svg>Texte en ~1 seconde</span>
+        <span class="pill"><svg class=""><use href="#i-languages"/></svg>Optimisé pour le français</span>
+      </div>
+      <p class="note" style="margin-top:26px">Deux autorisations, un essai, et c'est prêt. Environ une minute.</p>
+    </section>
+
+    <!-- 1. Micro -->
+    <section class="step" data-step="mic">
+      <div class="icon"><svg class=""><use href="#i-mic"/></svg></div>
+      <h1>Accès au micro</h1>
+      <p class="lead">Pour entendre ta voix. L'audio est transcrit sur ton Mac puis oublié : rien n'est enregistré ni envoyé sur Internet.</p>
+      <div class="status" id="mic-status"></div>
+      <div class="actions" id="mic-actions"></div>
+    </section>
+
+    <!-- 2. Accessibilité -->
+    <section class="step" data-step="access">
+      <div class="icon"><svg class=""><use href="#i-keyboard"/></svg></div>
+      <h1>Autorisation d'accessibilité</h1>
+      <p class="lead">Pour détecter ta touche de dictée et coller le texte là où tu écris. Vokal ne lit pas ce que tu tapes.</p>
+      <div class="status" id="acc-status"></div>
+      <div class="actions" id="acc-actions"></div>
+      <div class="howto" id="acc-howto">
+        <ol>
+          <li>Clique sur <b>Ouvrir les Réglages Système</b> (si macOS affiche sa propre fenêtre, choisis <b>Ouvrir Réglages Système</b>).</li>
+          <li>Dans <b>Accessibilité</b>, active l'interrupteur à côté de <b>Vokal</b> (mot de passe ou Touch ID demandé).</li>
+          <li>Reviens ici : la suite se débloque toute seule.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 3. Touche -->
+    <section class="step" data-step="key">
+      <div class="icon"><svg class=""><use href="#i-option"/></svg></div>
+      <h1>Ta touche de dictée</h1>
+      <p class="lead">Une touche que tu utilises peu seule. Avec une autre touche, elle garde son rôle habituel (é, {, ⌘C…).</p>
+      <div class="keys" id="keys"></div>
+      <p class="note" id="key-note"></p>
+    </section>
+
+    <!-- 4. Essai -->
+    <section class="step" data-step="test">
+      <h1 style="margin-top:22px">Essaie maintenant</h1>
+      <p class="say">Maintiens <span class="kbd hk">⌥ droite</span>, dis <q>Bonjour, je teste Vokal.</q> puis relâche.</p>
+      <textarea id="try" placeholder="Le texte dicté apparaîtra ici…"></textarea>
+      <div class="live" id="live"></div>
+    </section>
+
+    <!-- 5. Prêt -->
+    <section class="step" data-step="done">
+      <div class="icon"><svg class=""><use href="#i-badge"/></svg></div>
+      <h1>C'est prêt !</h1>
+      <p class="lead" style="margin-bottom:16px">Vokal vit dans la barre des menus, en haut à droite de l'écran. Les réglages s'ouvrent depuis son icône.</p>
+      <div class="recap">
+        <div class="row"><span class="k">Maintenir <span class="kbd hk">⌥ droite</span></span><span class="d">Dicte tant que la touche est enfoncée</span></div>
+        <div class="row"><span class="k">Appui court</span><span class="d">Démarre, un 2ᵉ appui court arrête</span></div>
+        <div class="row"><span class="k"><span class="kbd">Échap</span></span><span class="d">Annule la dictée en cours</span></div>
+      </div>
+      <label class="switch-row">
+        <div>Lancer Vokal au démarrage du Mac<small>Recommandé : toujours prêt, sans y penser.</small></div>
+        <span class="switch"><input type="checkbox" id="login" checked><span></span></span>
+      </label>
+    </section>
+  </div>
+
+  <footer>
+    <div class="dots" id="dots"></div>
+    <div class="model" id="model"></div>
+    <button class="btn ghost" id="back">Retour</button>
+    <button class="btn" id="next">Commencer</button>
+  </footer>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+const steps = [...document.querySelectorAll(".step")].map((e) => e.dataset.step);
+let cur = 0, s = null, tested = false, autoTimer = null;
+
+steps.forEach(() => $("#dots").appendChild(document.createElement("i")));
+
+function canContinue(step) {
+  if (!s) return false;
+  switch (step) {
+    case "mic": return s.mic === "authorized";
+    case "access": return s.accessibility;
+    default: return true;
+  }
+}
+
+function go(i) {
+  cur = Math.max(0, Math.min(steps.length - 1, i));
+  document.querySelectorAll(".step").forEach((e, j) => {
+    e.classList.toggle("active", j === cur);
+    e.classList.toggle("past", j < cur);
+  });
+  [...$("#dots").children].forEach((d, j) => d.classList.toggle("on", j === cur));
+  if (steps[cur] === "test") setTimeout(() => $("#try").focus(), 380);
+  render();
+}
+
+function render() {
+  if (!s) return;
+  const step = steps[cur];
+  document.querySelectorAll(".hk").forEach((e) => (e.textContent = keyLabel()));
+
+  // Micro
+  const mic = s.mic;
+  $("#mic-status").innerHTML = mic === "authorized" ? '<span class="dot ok"></span>Micro autorisé'
+    : mic === "denied" ? '<span class="dot bad"></span>Accès refusé' : '<span class="dot"></span>Pas encore autorisé';
+  $("#mic-actions").innerHTML = mic === "authorized" ? ""
+    : mic === "denied" ? '<button class="btn" data-msg="open:microphone">Ouvrir les Réglages Système</button>'
+    : '<button class="btn" data-msg="request_microphone">Autoriser le micro</button>';
+  if (mic === "denied") $("#mic-actions").insertAdjacentHTML("beforeend",
+    '<span class="note" style="margin:0 0 0 6px;min-height:0">Active Vokal dans Micro.</span>');
+
+  // Accessibilité
+  $("#acc-status").innerHTML = s.accessibility ? '<span class="dot ok"></span>Autorisation accordée'
+    : '<span class="dot wait"></span>En attente de l\'autorisation…';
+  $("#acc-actions").innerHTML = s.accessibility ? ""
+    : '<button class="btn" data-msg="open:accessibility_prompt">Ouvrir les Réglages Système</button>';
+  $("#acc-howto").style.visibility = s.accessibility ? "hidden" : "visible";
+
+  // Touches
+  const keys = $("#keys");
+  if (!keys.children.length) {
+    for (const h of s.hotkeys) {
+      const b = document.createElement("button");
+      b.className = "keycap"; b.dataset.id = h.id;
+      const [sym, ...rest] = h.label.split(" ");
+      b.innerHTML = `${sym}<small>${rest.join(" ")}</small>`;
+      b.onclick = () => { s.hotkey = h.id; send({ type: "hotkey", id: h.id }); render(); };
+      keys.appendChild(b);
+    }
+  }
+  keys.querySelectorAll(".keycap").forEach((b) => b.classList.toggle("sel", b.dataset.id === s.hotkey));
+  $("#key-note").textContent = s.hotkey === "fn"
+    ? "Pour fn 🌐 : Réglages Système › Clavier › « Appuyer sur 🌐 pour » › Ne rien faire, sinon le sélecteur d'emoji s'ouvre."
+    : s.hotkey === "right_option" ? "Conseillé : ⌥ droite est rarement utilisée seule, et tombe sous le pouce." : "";
+
+  // Essai
+  const live = $("#live"), ta = $("#try");
+  ta.classList.toggle("rec", s.recording);
+  ta.classList.toggle("win", tested && !s.recording);
+  live.classList.toggle("win", tested && !s.recording && !s.transcribing);
+  live.innerHTML = s.engine.state !== "ready" && !s.recording ? '<span class="dot wait"></span>Le modèle de transcription finit de se préparer…'
+    : s.recording ? '<span class="dot rec"></span>J\'écoute… relâche la touche quand tu as fini.'
+    : s.transcribing ? '<span class="dot wait"></span>Transcription…'
+    : tested ? "✓ Parfait ! Ça marche aussi dans Mail, Slack, Notes, ton navigateur…"
+    : "Astuce : parle normalement, la ponctuation est ajoutée toute seule.";
+
+  // Pied
+  const e = s.engine;
+  $("#model").innerHTML = e.state === "ready" ? '<span class="dot ok"></span>Modèle de transcription prêt'
+    : e.state === "downloading" ? `Modèle de transcription <span class="bar-bg"><span class="bar-fg" style="width:${(e.progress * 100).toFixed(0)}%"></span></span> ${(e.progress * 100).toFixed(0)} %`
+    : e.state === "error" ? `<span class="dot bad"></span>${e.error}`
+    : '<span class="dot wait"></span>Préparation du modèle…';
+  $("#back").style.visibility = cur === 0 ? "hidden" : "visible";
+  const next = $("#next");
+  next.textContent = cur === 0 ? "Commencer" : step === "done" ? "Commencer à dicter"
+    : step === "test" && !tested ? "Passer" : "Continuer";
+  next.classList.toggle("ghost", step === "test" && !tested);
+  next.disabled = !canContinue(step);
+}
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-msg]");
+  if (!b) return;
+  const [type, what] = b.dataset.msg.split(":");
+  send(what ? { type, what } : { type });
+});
+$("#next").onclick = () => {
+  if (steps[cur] === "done") send({ type: "finish", launch_at_login: $("#login").checked });
+  else go(cur + 1);
+};
+$("#back").onclick = () => go(cur - 1);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && steps[cur] !== "test" && !$("#next").disabled) $("#next").click();
+});
+
+function keyLabel() {
+  return (s.hotkeys.find((h) => h.id === s.hotkey) || s.hotkeys[0]).label;
+}
+
+window.vokal = {
+  state(next) {
+    const prev = s;
+    s = next;
+    // Autorisation obtenue : on passe tout seul à l'étape suivante.
+    const step = steps[cur];
+    if (prev && ((step === "mic" && prev.mic !== "authorized" && s.mic === "authorized")
+              || (step === "access" && !prev.accessibility && s.accessibility))) {
+      clearTimeout(autoTimer);
+      autoTimer = setTimeout(() => { if (steps[cur] === step) go(cur + 1); }, 900);
+    }
+    render();
+  },
+  transcribed(text) {
+    if (!text || !text.trim()) return;
+    tested = true;
+    render();
+    // Le texte est collé par ⌘V ; s'il n'est pas arrivé (fenêtre pas au premier plan), on l'affiche.
+    setTimeout(() => {
+      const ta = $("#try");
+      if (!ta.value.includes(text.trim().slice(0, 12))) ta.value += (ta.value ? " " : "") + text.trim();
+    }, 700);
+  },
+};
+go(0);
+send({ type: "ready" });
+</script>
+</body>
+</html>

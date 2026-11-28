@@ -18,6 +18,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; }
   body {
     font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
@@ -41,7 +42,11 @@
   }
   nav button:hover { background: var(--hover); }
   nav button.active { background: var(--accent); color: #fff; }
-  nav button .ico { width: 18px; text-align: center; opacity: .9; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
+    stroke-linejoin: round; flex: none; vertical-align: middle; }
+  nav button .ic { opacity: .8; }
+  nav button.active .ic { opacity: 1; }
+  .icon-btn .ic { width: 15px; height: 15px; margin-top: 5px; }
   nav .spacer { flex: 1; }
   .badge { margin-left: auto; background: var(--danger); color: #fff; border-radius: 9px;
     font-size: 10px; padding: 0 6px; line-height: 16px; }
@@ -134,6 +139,12 @@
   .hist .txt small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; -webkit-user-select: none; }
   .hist .acts { display: flex; gap: 4px; flex: none; }
   .hist .icon-btn.copy:hover { color: var(--accent); }
+  .step-n { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; background: var(--hover); color: var(--muted); }
+  .step-n.done { background: var(--ok); color: #fff; }
+  .progress { height: 5px; border-radius: 3px; background: var(--hover); margin-top: 7px; overflow: hidden; }
+  .progress div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s; }
+  .btn[disabled] { opacity: .4; pointer-events: none; }
   #toast { position: fixed; right: 18px; bottom: 16px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; color: var(--muted); font-size: 12px; opacity: 0;
     transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
@@ -150,6 +161,14 @@
     <linearGradient id="lneon" gradientUnits="userSpaceOnUse" x1="260" x2="764">
       <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#22D3EE"/>
     </linearGradient>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4M22 5h-4"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="logo" viewBox="100 100 824 824">
       <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#lbg)"/>
       <g fill="url(#lneon)">
@@ -168,13 +187,13 @@
     <svg><use href="#logo"/></svg>
     <div><b>Vokal</b><small>Dictée locale</small></div>
   </div>
-  <button data-tab="general" class="active"><span class="ico">⚙︎</span>Général</button>
-  <button data-tab="dictionary"><span class="ico">📖</span>Dictionnaire</button>
-  <button data-tab="ai"><span class="ico">✨</span>IA locale</button>
-  <button data-tab="journal"><span class="ico">🕘</span>Historique</button>
-  <button data-tab="permissions"><span class="ico">🔒</span>Autorisations<span class="badge" id="perm-badge" hidden>!</span></button>
+  <button data-tab="general" class="active"><svg class="ic"><use href="#i-sliders"/></svg>Général</button>
+  <button data-tab="dictionary"><svg class="ic"><use href="#i-book"/></svg>Dictionnaire</button>
+  <button data-tab="ai"><svg class="ic"><use href="#i-sparkles"/></svg>IA locale</button>
+  <button data-tab="journal"><svg class="ic"><use href="#i-history"/></svg>Historique</button>
+  <button data-tab="permissions"><svg class="ic"><use href="#i-shield"/></svg>Autorisations<span class="badge" id="perm-badge" hidden>!</span></button>
   <div class="spacer"></div>
-  <button data-tab="about"><span class="ico">ⓘ</span>À propos</button>
+  <button data-tab="about"><svg class="ic"><use href="#i-info"/></svg>À propos</button>
 </nav>
 
 <main>
@@ -270,19 +289,42 @@
     <h1>IA locale</h1>
     <p class="lead">Reformule ta dictée en texte propre : sans « euh », « du coup », « en fait », avec des phrases fluides. Le sens, le ton et tes noms propres sont conservés. Tout reste sur ton Mac (via Ollama).</p>
 
+    <div id="ai-setup">
+      <h2>Mise en route — une seule fois</h2>
+      <div class="card">
+        <div class="row">
+          <span class="step-n" id="step1-n">1</span>
+          <div class="label">Installer Ollama<small>Application gratuite qui fait tourner l'IA sur ton Mac. Installe-la, puis lance-la une fois : elle reste discrète dans la barre des menus.</small></div>
+          <span class="status" id="ollama-status"></span>
+          <button class="btn primary" data-open="ollama_download" id="ollama-dl">Télécharger Ollama</button>
+        </div>
+        <div class="row">
+          <span class="step-n" id="step2-n">2</span>
+          <div class="label">Télécharger le modèle d'IA<small id="pull-hint">2,5 Go, une seule fois. Directement depuis Vokal.</small>
+            <div class="progress" id="pull-bar" hidden><div></div></div></div>
+          <span class="status" id="model-status"></span>
+          <button class="btn primary" id="pull-btn">Télécharger</button>
+        </div>
+        <div class="row">
+          <span class="step-n">3</span>
+          <div class="label">Activer la reformulation<small>Avec l'interrupteur ci-dessous, ou depuis le menu de l'icône.</small></div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Réglages</h2>
     <div class="card">
       <div class="row">
-        <div class="label">Reformuler le texte avec l'IA<small>Ajoute environ 0,5 s par dictée. Aussi accessible depuis le menu de l'icône.</small></div>
+        <div class="label">Reformuler le texte avec l'IA<small id="ai-toggle-hint">Ajoute environ 0,5 s par dictée. Aussi accessible depuis le menu de l'icône.</small></div>
         <label class="switch"><input type="checkbox" id="ai_rewrite"><span></span></label>
       </div>
       <div class="row">
         <div class="label">Modèle<small>Un petit modèle « instruct » suffit et reste rapide.</small></div>
         <select id="ai_model"></select>
       </div>
-      <div class="row">
-        <div class="label">Ollama<small id="ollama-hint"></small></div>
-        <span class="status" id="ollama-status"></span>
-        <button class="btn" id="ollama-refresh">Vérifier</button>
+      <div class="row" id="ai-ready-row" hidden>
+        <div class="label">Ollama<small>Détecté sur ce Mac, il démarre avec ta session.</small></div>
+        <span class="status"><span class="dot"></span>Prêt</span>
       </div>
     </div>
 
@@ -353,6 +395,7 @@
       <h1>Vokal</h1>
       <p class="lead" id="version"></p>
       <p>Dictée vocale locale, gratuite et privée.<br>Transcription par Whisper, directement sur ton Mac : rien n'est envoyé sur Internet.</p>
+      <p style="margin-top:22px"><button class="btn" id="replay-onboarding">Revoir l'assistant de bienvenue</button></p>
     </div>
   </section>
 </main>
@@ -406,6 +449,7 @@ function sendConfig() {
   saved();
   showHotkey();
   $("#history_max").disabled = !c.history;
+  if (state.ollama) window.vokal.ollama(state.ollama);
 }
 
 function showHotkey() {
@@ -440,16 +484,17 @@ function renderHistory(entries) {
     const acts = document.createElement("div");
     acts.className = "acts";
     const copy = document.createElement("button");
-    copy.className = "icon-btn copy"; copy.textContent = "⧉"; copy.title = "Copier";
+    copy.className = "icon-btn copy"; copy.innerHTML = '<svg class="ic"><use href="#i-copy"/></svg>'; copy.title = "Copier";
     copy.onclick = () => { send({ type: "copy", text: e.text }); toast("Copié ✓"); };
     const del = document.createElement("button");
-    del.className = "icon-btn"; del.textContent = "✕"; del.title = "Supprimer";
+    del.className = "icon-btn"; del.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>'; del.title = "Supprimer";
     del.onclick = () => send({ type: "history_delete", at: e.at });
     acts.append(copy, del);
     row.append(txt, acts);
     list.appendChild(row);
   }
 }
+$("#replay-onboarding").addEventListener("click", () => send({ type: "onboarding" }));
 $("#history-clear").addEventListener("click", () => send({ type: "history_clear" }));
 cfgFields.forEach((f) => $("#" + f).addEventListener("change", sendConfig));
 
@@ -510,7 +555,7 @@ function renderRules(focusLast) {
     tr.appendChild(arrow);
     tr.appendChild(cell("to", "ex. Relansy"));
     const del = document.createElement("td"); del.className = "del";
-    const b = document.createElement("button"); b.className = "icon-btn"; b.textContent = "✕"; b.title = "Supprimer";
+    const b = document.createElement("button"); b.className = "icon-btn"; b.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>'; b.title = "Supprimer";
     b.onclick = () => { state.dictionary.replacements.splice(i, 1); renderRules(); sendDictionary(true); };
     del.appendChild(b); tr.appendChild(del);
     body.appendChild(tr);
@@ -518,7 +563,19 @@ function renderRules(focusLast) {
   $("#rules-empty").hidden = state.dictionary.replacements.length > 0;
   if (focusLast) body.querySelector("tr:last-child input")?.focus();
 }
-$("#ollama-refresh").addEventListener("click", () => send({ type: "ready" }));
+// ── IA locale ──
+let pulling = false, ollamaReady = false;
+$("#pull-btn").addEventListener("click", () => {
+  pulling = true;
+  $("#pull-btn").disabled = true;
+  $("#pull-bar").hidden = false;
+  $("#pull-hint").textContent = "Connexion à Ollama…";
+  send({ type: "ollama_pull", model: state.config.ai_model || state.ollama.default_model });
+});
+// Tant que l'IA n'est pas prête et que l'onglet est affiché, on revérifie.
+setInterval(() => {
+  if (state && !ollamaReady && !pulling && $("#ai").classList.contains("active")) send({ type: "ollama_status" });
+}, 3000);
 $("#add-rule").addEventListener("click", () => {
   state.dictionary.replacements.push({ from: "", to: "" });
   renderRules(true);
@@ -543,7 +600,7 @@ window.vokal = {
     showHotkey();
     renderHistory(s.history);
     for (const f of ["live_preview", "sounds", "launch_at_login", "ai_rewrite"]) $("#" + f).checked = !!s.config[f];
-    this.ollama(s.ollama, s.config.ai_model);
+    this.ollama(s.ollama);
     renderTags(); renderRules();
     this.permissions(s.permissions);
     $("#version").textContent = "Version " + s.version;
@@ -554,18 +611,50 @@ window.vokal = {
     $("#mic-status").innerHTML = status(p.microphone);
     $("#perm-badge").hidden = p.accessibility && p.microphone;
   },
-  ollama(o, current) {
+  ollama(o) {
+    state.ollama = o;
+    const current = state.config.ai_model || o.default_model;
     const models = [...o.models];
     if (current && !models.includes(current)) models.unshift(current);
     fillSelect($("#ai_model"), models.map((m) => ({
-      id: m, label: m + (o.models.includes(m) ? "" : " — non installé"),
+      id: m, label: m + (o.models.includes(m) ? "" : " — non téléchargé"),
     })), current);
-    const ok = o.running && o.models.includes(current);
-    $("#ollama-status").innerHTML = `<span class="dot ${ok ? "" : "bad"}"></span>${
-      !o.running ? "Non détecté" : ok ? "Prêt" : "Modèle manquant"}`;
-    $("#ollama-hint").innerHTML = !o.running
-      ? "Installe et lance Ollama : <code>brew install ollama && brew services start ollama</code>"
-      : ok ? "Détecté sur ce Mac." : `Télécharge le modèle : <code>ollama pull ${current}</code>`;
+    const hasModel = o.models.includes(current);
+    ollamaReady = o.running && hasModel;
+    const ok = (yes, y, n) => `<span class="dot ${yes ? "" : "bad"}"></span>${yes ? y : n}`;
+    $("#ollama-status").innerHTML = ok(o.running, "Installé", "Non détecté");
+    $("#ollama-dl").hidden = o.running;
+    $("#step1-n").classList.toggle("done", o.running);
+    $("#step2-n").classList.toggle("done", hasModel);
+    $("#model-status").innerHTML = hasModel ? ok(true, "Téléchargé") : "";
+    $("#pull-btn").hidden = hasModel;
+    $("#pull-btn").disabled = !o.running || pulling;
+    if (!pulling) {
+      $("#pull-bar").hidden = true;
+      $("#pull-hint").textContent = o.running ? "2,5 Go, une seule fois. Directement depuis Vokal."
+        : "Disponible une fois Ollama installé et lancé.";
+    }
+    $("#ai-setup").hidden = ollamaReady;
+    $("#ai-ready-row").hidden = !ollamaReady;
+    $("#ai-toggle-hint").textContent = ollamaReady || !state.config.ai_rewrite
+      ? "Ajoute environ 0,5 s par dictée. Aussi accessible depuis le menu de l'icône."
+      : "⚠ Termine la mise en route ci-dessus : en attendant, le texte est collé sans reformulation.";
+  },
+  pull(p) {
+    if (p.error) {
+      pulling = false;
+      $("#pull-btn").disabled = false;
+      $("#pull-hint").textContent = "Échec : " + p.error + " — réessaie.";
+      return;
+    }
+    if (p.done) {
+      pulling = false;
+      $("#pull-hint").textContent = "Modèle téléchargé ✓";
+      return;
+    }
+    const pct = p.progress == null ? null : Math.round(p.progress * 100);
+    $("#pull-bar").firstElementChild.style.width = (pct ?? 0) + "%";
+    $("#pull-hint").textContent = pct == null ? "Préparation…" : `Téléchargement… ${pct} %`;
   },
   config(c) {
     state.config = c;
@@ -575,6 +664,7 @@ window.vokal = {
     }
     showHotkey();
     $("#history_max").disabled = !c.history;
+    if (state.ollama) this.ollama(state.ollama);
   },
   history(entries) { renderHistory(entries); },
 };

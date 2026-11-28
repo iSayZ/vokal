@@ -149,6 +149,46 @@ pub fn installed_models() -> Option<Vec<String>> {
     Some(tags.models.into_iter().map(|t| t.name).collect())
 }
 
+/// Télécharge `model` dans Ollama (sans Terminal). `on_progress(fraction,
+/// étape)` est appelé au fil du téléchargement.
+pub fn pull(model: &str, on_progress: impl Fn(Option<f32>, &str)) -> Result<()> {
+    use std::io::BufRead;
+    #[derive(Deserialize)]
+    struct Line {
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        completed: u64,
+        #[serde(default)]
+        total: u64,
+        error: Option<String>,
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(5)))
+        .build()
+        .into();
+    let resp = agent
+        .post(&format!("{OLLAMA_URL}/api/pull"))
+        .send_json(json!({ "model": model, "stream": true }))
+        .context("Ollama ne répond pas")?;
+    let reader = std::io::BufReader::new(resp.into_body().into_reader());
+    for line in reader.lines() {
+        let line = line.context("Téléchargement interrompu")?;
+        let Ok(l) = serde_json::from_str::<Line>(&line) else {
+            continue;
+        };
+        if let Some(e) = l.error {
+            bail!(e);
+        }
+        let frac = (l.total > 0).then(|| l.completed as f32 / l.total as f32);
+        on_progress(frac, &l.status);
+        if l.status == "success" {
+            return Ok(());
+        }
+    }
+    bail!("Téléchargement interrompu")
+}
+
 /// Précharge le modèle en mémoire (première amélioration plus rapide).
 pub fn warm_up(model: &str) {
     let body = json!({ "model": model, "keep_alive": "15m" });
@@ -176,5 +216,14 @@ mod tests {
         let answer = "Voici un composant React :\n```jsx\nexport function Factures() { return <ul>{factures.map(f => <li>{f.id}</li>)}</ul> }\n```";
         assert!(check_plausible(original, answer).is_err());
         assert!(check_plausible(original, original).is_ok());
+    }
+
+    /// Nécessite Ollama avec le modèle par défaut déjà téléchargé.
+    #[test]
+    #[ignore]
+    fn pull_existing_model() {
+        let steps = std::cell::RefCell::new(Vec::new());
+        pull(DEFAULT_MODEL, |f, st| steps.borrow_mut().push((f, st.to_string()))).unwrap();
+        assert_eq!(steps.borrow().last().unwrap().1, "success");
     }
 }
