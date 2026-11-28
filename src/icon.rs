@@ -14,29 +14,27 @@ fn capsule(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> f32 
     (dx * dx + dy * dy).sqrt() - r
 }
 
-/// Microphone : capsule pleine + arc en U + pied.
-fn mic_sdf(x: f32, y: f32) -> f32 {
+/// Onde en V (comme le logo) : 9 barres arrondies dont les centres dessinent un V.
+fn v_wave_sdf(x: f32, y: f32) -> f32 {
+    // Mêmes proportions que assets/logo/generate.py, ramenées à 44 px.
+    const HEIGHTS: [f32; 9] = [
+        120.0, 190.0, 150.0, 230.0, 160.0, 230.0, 150.0, 190.0, 120.0,
+    ];
+    let scale = 30.0 / 460.0; // largeur de l'onde : 460 → 30 px
+    let (left, right) = (7.0, 37.0);
+    let (top, bottom) = (14.0, 34.0);
     let c = SIZE as f32 / 2.0;
-    // Corps du micro.
-    let body = capsule(x, y, c, 11.0, c, 21.0, 6.5);
-    // Arc en U (anneau, moitié basse uniquement).
-    let (dx, dy) = (x - c, y - 19.0);
-    let ring = ((dx * dx + dy * dy).sqrt() - 11.5).abs() - 1.6;
-    let ring = if y < 19.0 { f32::MAX } else { ring };
-    // Extrémités arrondies de l'arc.
-    let tips = capsule(x, y, c - 11.5, 17.0, c - 11.5, 19.0, 1.6).min(capsule(
-        x,
-        y,
-        c + 11.5,
-        17.0,
-        c + 11.5,
-        19.0,
-        1.6,
-    ));
-    // Pied + base.
-    let stem = capsule(x, y, c, 31.0, c, 36.0, 1.6);
-    let base = capsule(x, y, c - 6.0, 37.0, c + 6.0, 37.0, 1.6);
-    body.min(ring).min(tips).min(stem).min(base)
+    let r = 1.45; // demi-largeur des barres
+    let step = (right - left) / 8.0;
+    (0..9)
+        .map(|i| {
+            let bx = left + i as f32 * step;
+            let t = 1.0 - (bx - c).abs() / (c - left);
+            let cy = top + (bottom - top) * t;
+            let half = (HEIGHTS[i] * scale / 2.0 - r).max(0.0);
+            capsule(x, y, bx, cy - half, bx, cy + half, r)
+        })
+        .fold(f32::MAX, f32::min)
 }
 
 fn render(sdf: impl Fn(f32, f32) -> f32, rgb: [u8; 3], alpha: f32) -> Icon {
@@ -53,15 +51,15 @@ fn render(sdf: impl Fn(f32, f32) -> f32, rgb: [u8; 3], alpha: f32) -> Icon {
 
 /// Au repos : icône « template » (noir, adaptée au thème par macOS).
 pub fn idle() -> Icon {
-    render(mic_sdf, [0, 0, 0], 1.0)
+    render(v_wave_sdf, [0, 0, 0], 1.0)
 }
 
-/// Enregistrement : micro rouge (non template).
+/// Enregistrement : onde rouge (non template).
 pub fn recording() -> Icon {
-    render(mic_sdf, [255, 59, 48], 1.0)
+    render(v_wave_sdf, [255, 59, 48], 1.0)
 }
 
-/// Transcription / chargement : micro estompé (template).
+/// Transcription / chargement : onde estompée (template).
 pub fn busy() -> Icon {
-    render(mic_sdf, [0, 0, 0], 0.4)
+    render(v_wave_sdf, [0, 0, 0], 0.4)
 }
