@@ -128,6 +128,12 @@
     -webkit-user-select: text; user-select: text; }
   .example .label { font-size: 13px; }
   .example small { text-transform: uppercase; letter-spacing: .5px; margin: 0 0 3px; }
+  .hist { padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; }
+  .hist + .hist { border-top: 1px solid var(--line); }
+  .hist .txt { flex: 1; -webkit-user-select: text; user-select: text; white-space: pre-wrap; }
+  .hist .txt small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; -webkit-user-select: none; }
+  .hist .acts { display: flex; gap: 4px; flex: none; }
+  .hist .icon-btn.copy:hover { color: var(--accent); }
   #toast { position: fixed; right: 18px; bottom: 16px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; color: var(--muted); font-size: 12px; opacity: 0;
     transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
@@ -165,6 +171,7 @@
   <button data-tab="general" class="active"><span class="ico">⚙︎</span>Général</button>
   <button data-tab="dictionary"><span class="ico">📖</span>Dictionnaire</button>
   <button data-tab="ai"><span class="ico">✨</span>IA locale</button>
+  <button data-tab="journal"><span class="ico">🕘</span>Historique</button>
   <button data-tab="permissions"><span class="ico">🔒</span>Autorisations<span class="badge" id="perm-badge" hidden>!</span></button>
   <div class="spacer"></div>
   <button data-tab="about"><span class="ico">ⓘ</span>À propos</button>
@@ -174,7 +181,7 @@
   <!-- ── Général ── -->
   <section id="general" class="active">
     <h1>Général</h1>
-    <p class="lead">Maintiens <span class="key">⌥ droite</span> pour dicter, ou appuie brièvement pour démarrer / arrêter.</p>
+    <p class="lead">Maintiens <span class="key hk">⌥ droite</span> pour dicter, ou appuie brièvement pour démarrer / arrêter.</p>
 
     <h2>Transcription</h2>
     <div class="card">
@@ -186,12 +193,20 @@
         <div class="label">Modèle<small id="model-hint">Le modèle compressé est plus léger, le complet un peu plus précis.</small></div>
         <select id="model"></select>
       </div>
+      <div class="row">
+        <div class="label">Micro<small>« Micro du système » suit le réglage de macOS (Son › Entrée).</small></div>
+        <select id="microphone"></select>
+      </div>
     </div>
 
     <h2>Raccourci</h2>
     <div class="card">
       <div class="row">
-        <div class="label">Activation avec <span class="key">⌥ droite</span><small>Échap annule toujours l'enregistrement en cours.</small></div>
+        <div class="label">Touche de dictée<small id="hotkey-hint">Utilisée seule ; avec une autre touche, elle garde son rôle habituel.</small></div>
+        <select id="hotkey"></select>
+      </div>
+      <div class="row">
+        <div class="label">Activation<small>Échap annule toujours l'enregistrement en cours.</small></div>
         <select id="activation"></select>
       </div>
     </div>
@@ -213,6 +228,16 @@
       <div class="row">
         <div class="label">Lancer Vokal au démarrage<small>Vokal s'ouvre automatiquement avec ta session.</small></div>
         <label class="switch"><input type="checkbox" id="launch_at_login"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="label">Libérer la mémoire<small>Décharge le modèle (≈ 1 Go) après un moment sans dictée. Il se recharge en 1 s au début de la dictée suivante, pendant que tu parles.</small></div>
+        <select id="unload_after_min" data-num>
+          <option value="0">Jamais</option>
+          <option value="5">Après 5 min</option>
+          <option value="15">Après 15 min</option>
+          <option value="30">Après 30 min</option>
+          <option value="60">Après 1 h</option>
+        </select>
       </div>
     </div>
   </section>
@@ -269,13 +294,35 @@
     <p class="hint">Si Ollama ne répond pas, Vokal colle le texte non reformulé : la dictée n'est jamais bloquée.</p>
   </section>
 
+  <!-- ── Historique ── -->
+  <section id="journal">
+    <h1>Historique</h1>
+    <p class="lead">Retrouve tes dernières dictées pour les copier à nouveau. Désactivé par défaut ; tout reste sur ton Mac.</p>
+    <div class="card">
+      <div class="row">
+        <div class="label">Garder un historique<small>Le désactiver efface tout l'historique.</small></div>
+        <label class="switch"><input type="checkbox" id="history"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="label">Nombre de dictées gardées<small>Les plus anciennes sont supprimées automatiquement.</small></div>
+        <select id="history_max" data-num></select>
+      </div>
+    </div>
+
+    <div id="history-list-wrap">
+      <h2 style="display:flex;align-items:center">Dernières dictées<span style="flex:1"></span>
+        <button class="btn" id="history-clear" style="text-transform:none;letter-spacing:0;font-weight:400">Tout effacer</button></h2>
+      <div class="card" id="history-list"></div>
+    </div>
+  </section>
+
   <!-- ── Autorisations ── -->
   <section id="permissions">
     <h1>Autorisations</h1>
     <p class="lead">Vokal fonctionne entièrement sur ton Mac. Ces autorisations lui permettent d'écouter le micro et d'écrire là où se trouve ton curseur.</p>
     <div class="card">
       <div class="row">
-        <div class="label">Accessibilité<small>Pour détecter <span class="key">⌥ droite</span> et coller le texte.</small></div>
+        <div class="label">Accessibilité<small>Pour détecter <span class="key hk">⌥ droite</span> et coller le texte.</small></div>
         <span class="status" id="acc-status"></span>
         <button class="btn" data-open="accessibility">Ouvrir…</button>
       </div>
@@ -327,7 +374,9 @@ document.querySelectorAll("[data-open]").forEach((b) =>
   b.addEventListener("click", () => send({ type: "open", what: b.dataset.open })));
 
 let toastTimer;
-function saved() {
+function saved() { toast("Enregistré ✓"); }
+function toast(msg) {
+  $("#toast").textContent = msg;
   $("#toast").classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 1200);
@@ -344,17 +393,64 @@ function fillSelect(el, items, value) {
 }
 
 // ── Général ──
-const cfgFields = ["language", "model", "activation", "live_preview", "sounds", "launch_at_login", "ai_rewrite", "ai_model"];
+const cfgFields = ["language", "model", "microphone", "hotkey", "activation", "live_preview", "sounds",
+  "launch_at_login", "unload_after_min", "ai_rewrite", "ai_model", "history", "history_max"];
 function sendConfig() {
   const c = { ...state.config };
   for (const f of cfgFields) {
     const el = $("#" + f);
-    c[f] = el.type === "checkbox" ? el.checked : el.value;
+    c[f] = el.type === "checkbox" ? el.checked : "num" in el.dataset ? Number(el.value) : el.value;
   }
   state.config = c;
   send({ type: "config", config: c });
   saved();
+  showHotkey();
+  $("#history_max").disabled = !c.history;
 }
+
+function showHotkey() {
+  const h = state.hotkeys.find((k) => k.id === state.config.hotkey) || state.hotkeys[0];
+  document.querySelectorAll(".hk").forEach((e) => (e.textContent = h.label));
+  $("#hotkey-hint").textContent = h.id === "fn"
+    ? "Règle Réglages Système › Clavier › « Appuyer sur 🌐 » sur « Ne rien faire » pour éviter le sélecteur d'emoji."
+    : "Utilisée seule ; avec une autre touche, elle garde son rôle habituel.";
+}
+
+// ── Historique ──
+const dateFmt = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+function renderHistory(entries) {
+  state.history = entries;
+  const list = $("#history-list");
+  list.innerHTML = "";
+  $("#history-list-wrap").hidden = !state.config.history;
+  if (!entries.length) {
+    list.innerHTML = '<div class="empty">Aucune dictée pour l\'instant.</div>';
+    $("#history-clear").hidden = true;
+    return;
+  }
+  $("#history-clear").hidden = false;
+  for (const e of entries) {
+    const row = document.createElement("div");
+    row.className = "hist";
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    const when = document.createElement("small");
+    when.textContent = dateFmt.format(new Date(e.at * 1000));
+    txt.append(when, e.text);
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const copy = document.createElement("button");
+    copy.className = "icon-btn copy"; copy.textContent = "⧉"; copy.title = "Copier";
+    copy.onclick = () => { send({ type: "copy", text: e.text }); toast("Copié ✓"); };
+    const del = document.createElement("button");
+    del.className = "icon-btn"; del.textContent = "✕"; del.title = "Supprimer";
+    del.onclick = () => send({ type: "history_delete", at: e.at });
+    acts.append(copy, del);
+    row.append(txt, acts);
+    list.appendChild(row);
+  }
+}
+$("#history-clear").addEventListener("click", () => send({ type: "history_clear" }));
 cfgFields.forEach((f) => $("#" + f).addEventListener("change", sendConfig));
 
 // ── Dictionnaire ──
@@ -435,6 +531,17 @@ window.vokal = {
     fillSelect($("#language"), s.languages, s.config.language);
     fillSelect($("#model"), s.models.map((m) => ({ id: m.id, label: m.label + (m.installed ? "" : " — à télécharger") })), s.config.model);
     fillSelect($("#activation"), s.activations, s.config.activation);
+    fillSelect($("#hotkey"), s.hotkeys, s.config.hotkey);
+    const mics = [{ id: "", label: "Micro du système" }, ...s.microphones.map((m) => ({ id: m.id, label: m.name }))];
+    if (s.config.microphone && !s.microphones.some((m) => m.id === s.config.microphone))
+      mics.push({ id: s.config.microphone, label: "Micro choisi (débranché) — micro du système utilisé" });
+    fillSelect($("#microphone"), mics, s.config.microphone);
+    $("#unload_after_min").value = String(s.config.unload_after_min);
+    fillSelect($("#history_max"), s.history_sizes.map((n) => ({ id: String(n), label: n + " dictées" })), String(s.config.history_max));
+    $("#history").checked = !!s.config.history;
+    $("#history_max").disabled = !s.config.history;
+    showHotkey();
+    renderHistory(s.history);
     for (const f of ["live_preview", "sounds", "launch_at_login", "ai_rewrite"]) $("#" + f).checked = !!s.config[f];
     this.ollama(s.ollama, s.config.ai_model);
     renderTags(); renderRules();
@@ -464,9 +571,12 @@ window.vokal = {
     state.config = c;
     for (const f of cfgFields) {
       const el = $("#" + f);
-      el.type === "checkbox" ? (el.checked = !!c[f]) : (el.value = c[f]);
+      el.type === "checkbox" ? (el.checked = !!c[f]) : (el.value = String(c[f]));
     }
+    showHotkey();
+    $("#history_max").disabled = !c.history;
   },
+  history(entries) { renderHistory(entries); },
 };
 send({ type: "ready" });
 </script>

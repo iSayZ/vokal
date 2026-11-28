@@ -20,11 +20,12 @@ use vokal::app::{ActivationMode, Controller, Status};
 use vokal::config::{self, Config};
 use vokal::dictionary::{self, Dictionary};
 use vokal::engine::{Engine, EngineEvent};
-use vokal::hotkey::{self, KeyEvent, TapShared};
+use vokal::history::{self, History};
+use vokal::hotkey::{self, Hotkey, KeyEvent, TapShared};
 use vokal::models::WhisperModel;
 use vokal::overlay::{Overlay, View};
 use vokal::transcriber::Options;
-use vokal::{autostart, paths, permissions, sounds};
+use vokal::{audio, autostart, paste, paths, permissions, sounds};
 
 /// Événements envoyés à la boucle principale depuis les autres threads.
 #[derive(Debug)]
@@ -94,7 +95,7 @@ fn sender(proxy: &EventLoopProxy<AppEvent>) -> impl Fn(AppEvent) + Send + Sync +
     }
 }
 
-fn status_text(status: &Status) -> String {
+fn status_text(status: &Status, key: Hotkey) -> String {
     match status {
         Status::Starting => "Démarrage…".into(),
         Status::Downloading { label, progress } => {
@@ -102,7 +103,8 @@ fn status_text(status: &Status) -> String {
         }
         Status::Loading => "Chargement du modèle…".into(),
         Status::NeedsAccessibility => "⚠ Autorisation d'accessibilité requise".into(),
-        Status::Ready => "Prêt — ⌥ droite pour dicter".into(),
+        Status::Ready => format!("Prêt — {} pour dicter", key.label()),
+        Status::Asleep => format!("Prêt (modèle en veille) — {} pour dicter", key.label()),
         Status::Recording => "● Enregistrement… (Échap pour annuler)".into(),
         Status::Transcribing => "Transcription…".into(),
         Status::Error(e) => format!("⚠ {e}"),
@@ -139,10 +141,28 @@ fn init_logging() {
 }
 
 /// Applique une nouvelle config (menu ou réglages) et l'enregistre.
-fn apply_config(cfg: &mut Config, new: Config, controller: &mut Controller, ui: &MenuUi) {
+fn apply_config(
+    cfg: &mut Config,
+    new: Config,
+    controller: &mut Controller,
+    history: &mut History,
+    ui: &MenuUi,
+) {
     if new.model != cfg.model {
         controller.reload_model(new.whisper_model());
     }
+    if new.unload_after_min != cfg.unload_after_min {
+        controller.set_idle_unload(new.unload_after());
+    }
+    if !new.history {
+        if !history.entries.is_empty() {
+            history.clear();
+        }
+    } else {
+        history.trim(new.history_max as usize);
+    }
+    hotkey::set_trigger(new.hotkey());
+    controller.microphone = new.microphone();
     if new.launch_at_login != cfg.launch_at_login
         && let Err(e) = autostart::set_enabled(new.launch_at_login)
     {
@@ -175,7 +195,12 @@ fn apply_dictionary(dict: &Dictionary, controller: &mut Controller) {
 }
 
 /// État complet envoyé à la page de réglages.
-fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde_json::Value {
+fn settings_state(
+    cfg: &Config,
+    dict: &Dictionary,
+    history: &History,
+    accessibility: bool,
+) -> serde_json::Value {
     let ollama = vokal::enhance::installed_models();
     json!({
         "version": env!("CARGO_PKG_VERSION"),
@@ -194,6 +219,12 @@ fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde
         "activations": ActivationMode::ALL.iter()
             .map(|m| json!({ "id": m.id(), "label": m.label() }))
             .collect::<Vec<_>>(),
+        "hotkeys": Hotkey::ALL.iter()
+            .map(|h| json!({ "id": h.id(), "label": h.label() }))
+            .collect::<Vec<_>>(),
+        "microphones": audio::input_devices(),
+        "history": history.entries,
+        "history_sizes": history::SIZES,
         "ollama": {
             "running": ollama.is_some(),
             "models": ollama.unwrap_or_default(),
@@ -278,7 +309,9 @@ fn main() -> Result<()> {
     // Chargement du modèle en arrière-plan dès le démarrage.
     let engine = {
         let send = send.clone();
-        Engine::spawn(cfg.whisper_model(), move |e| send(AppEvent::Engine(e)))
+        Engine::spawn(cfg.whisper_model(), cfg.unload_after(), move |e| {
+            send(AppEvent::Engine(e))
+        })
     };
     let shared = TapShared::default();
     let mut controller = Controller::new(
@@ -292,6 +325,12 @@ fn main() -> Result<()> {
     );
     controller.mode = cfg.activation_mode();
     controller.live_preview = cfg.live_preview;
+    controller.microphone = cfg.microphone();
+    hotkey::set_trigger(cfg.hotkey());
+    let mut history = History::load();
+    if !cfg.history && !history.entries.is_empty() {
+        history.clear(); // désactivé : rien ne doit rester sur le disque
+    }
     apply_dictionary(&dict, &mut controller);
     warm_up_ai(cfg.rewrite_model());
 
@@ -361,14 +400,14 @@ fn main() -> Result<()> {
         }
         Ok(sub)
     };
-    let status_item = MenuItem::new(status_text(&Status::Starting), false, None);
+    let status_item = MenuItem::new(status_text(&Status::Starting, cfg.hotkey()), false, None);
     let menu = Menu::new();
     menu.append_items(&[
         &status_item,
         &PredefinedMenuItem::separator(),
         &submenu("Langue", &ui.languages)?,
         &submenu("Modèle", &ui.models)?,
-        &submenu("Activation (⌥ droite)", &ui.activations)?,
+        &submenu("Activation", &ui.activations)?,
         &ui.rewrite,
         &ui.preview,
         &ui.sounds,
@@ -385,6 +424,7 @@ fn main() -> Result<()> {
     let mut settings: Option<SettingsWindow> = None;
     let mut tap_running = false;
     let mut last_status = Status::Starting;
+    let mut last_key = cfg.hotkey();
     let mut message: Option<(String, Instant)> = None;
 
     event_loop.run(move |event, target, control_flow| {
@@ -431,12 +471,23 @@ fn main() -> Result<()> {
                     apply_dictionary(&dict, &mut controller);
                     tracing::info!("Dictionnaire rechargé");
                     if let Some(s) = &settings {
-                        s.call("load", &settings_state(&cfg, &dict, tap_running));
+                        s.call("load", &settings_state(&cfg, &dict, &history, tap_running));
                     }
                 }
                 controller.on_key(k);
             }
-            Event::UserEvent(AppEvent::Engine(e)) => controller.on_engine(e),
+            Event::UserEvent(AppEvent::Engine(e)) => {
+                if cfg.history
+                    && let EngineEvent::Transcribed { text, .. } = &e
+                    && !text.is_empty()
+                {
+                    history.push(text, cfg.history_max as usize);
+                    if let Some(s) = &settings {
+                        s.call("history", &json!(history.entries));
+                    }
+                }
+                controller.on_engine(e)
+            }
             Event::UserEvent(AppEvent::Menu(e)) => {
                 let Some(action) = actions.get(&e.id).cloned() else {
                     return;
@@ -462,7 +513,7 @@ fn main() -> Result<()> {
                         return;
                     }
                 }
-                apply_config(&mut cfg, new, &mut controller, &ui);
+                apply_config(&mut cfg, new, &mut controller, &mut history, &ui);
                 if let Some(s) = &settings {
                     s.call("config", &json!(cfg));
                 }
@@ -470,11 +521,30 @@ fn main() -> Result<()> {
             Event::UserEvent(AppEvent::Settings(m)) => match m {
                 Message::Ready => {
                     if let Some(s) = &settings {
-                        s.call("load", &settings_state(&cfg, &dict, tap_running));
+                        s.call("load", &settings_state(&cfg, &dict, &history, tap_running));
                     }
                 }
                 Message::Config { config: new } => {
-                    apply_config(&mut cfg, new, &mut controller, &ui);
+                    let history_was_on = cfg.history;
+                    apply_config(&mut cfg, new, &mut controller, &mut history, &ui);
+                    if cfg.history != history_was_on
+                        && let Some(s) = &settings
+                    {
+                        s.call("history", &json!(history.entries));
+                    }
+                }
+                Message::Copy { text } => paste::copy(&text),
+                Message::HistoryDelete { at } => {
+                    history.remove(at);
+                    if let Some(s) = &settings {
+                        s.call("history", &json!(history.entries));
+                    }
+                }
+                Message::HistoryClear => {
+                    history.clear();
+                    if let Some(s) = &settings {
+                        s.call("history", &json!(history.entries));
+                    }
                 }
                 Message::Dictionary { dictionary: new } => {
                     dict = new.normalized();
@@ -516,7 +586,7 @@ fn main() -> Result<()> {
             let send = send.clone();
             match hotkey::spawn(shared.clone(), move |k| send(AppEvent::Key(k))) {
                 Ok(()) => {
-                    tracing::info!("Écoute de ⌥ droite active");
+                    tracing::info!("Écoute du clavier active ({})", cfg.hotkey().label());
                     tap_running = true;
                     if let Some(s) = &settings {
                         s.call(
@@ -536,8 +606,9 @@ fn main() -> Result<()> {
 
         // Menu et icône si l'état a changé.
         let status = controller.status();
-        if status != last_status {
-            status_item.set_text(status_text(&status));
+        if status != last_status || cfg.hotkey() != last_key {
+            last_key = cfg.hotkey();
+            status_item.set_text(status_text(&status, cfg.hotkey()));
             if let Some(t) = &tray {
                 let _ = match status {
                     Status::Recording => t.set_icon(Some(icon::recording())),

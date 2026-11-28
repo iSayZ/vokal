@@ -3,9 +3,10 @@
 > Dictée vocale locale, gratuite et privée pour macOS (Apple Silicon), écrite en Rust.
 > On parle, Vokal transcrit avec Whisper sur la machine et colle le texte là où se trouve le curseur.
 
-> **État au 28/11/2026 : V1 (1.0.0) terminée.** Phases 0 à 5 livrées. En plus du plan initial :
-> aperçu du texte en direct avec découpage aux pauses (texte final ~0,7 s après la fin même
-> pour une longue dictée), fenêtre de réglages complète (WebKit) et logo.
+> **État au 28/11/2026 : V1 (1.0.0) terminée, puis 1.1.0 (reformulation IA locale) et 1.2.0
+> (choix du micro, touche de dictée au choix, libération de la mémoire, historique optionnel).**
+> En plus du plan initial : aperçu du texte en direct avec découpage aux pauses (texte final
+> ~0,7 s après la fin même pour une longue dictée), fenêtre de réglages complète (WebKit) et logo.
 > Voir la checklist de fin de V1 (section 7) et la feuille de route (section 6).
 
 ---
@@ -228,9 +229,14 @@ Chaque jalon se termine par une démo qui marche.
 
 ## 6. Feuille de route après la V1
 
-- **V2 :** ✅ reformulation par IA locale (Ollama, qwen3:4b-instruct, option) — la « correction seule » a été testée et écartée (Whisper gère déjà les homophones, le petit modèle ajoutait des fautes) ; historique des transcriptions (SQLite, recherche, recopier) ; mise en forme par IA locale via **Ollama** (supprimer les « euh », reformuler, ton pro, avec des prompts personnalisables) ; choix du micro ; libérer le modèle de la mémoire après une période d'inactivité ; raccourci configurable.
-- **V3 :** réglages par application, ou « Power Mode » (ex. dans Slack : ton familier ; dans Mail : formel ; dans VS Code : sans mise en forme) ; raccourci configurable.
-- **Plus tard :** modèles plus légers pour les Mac à 8 Go, transcription en direct pendant qu'on parle, commandes vocales (« nouvelle ligne », « point »).
+- **V2 (1.1–1.2) :**
+  - ✅ reformulation par IA locale (Ollama, qwen3:4b-instruct, option) — la « correction seule » a été testée et écartée (Whisper gère déjà les homophones, le petit modèle ajoutait des fautes) ;
+  - ✅ choix du micro (identifiant stable CoreAudio ; repli sur le micro du système s'il est débranché) ;
+  - ✅ touche de dictée au choix : ⌥ droite / ⌥ gauche / ⌘ droite / ⌃ droite / ⇧ droite / fn, modifiable à chaud ;
+  - ✅ libération du modèle après inactivité (5 min à 1 h, 15 min par défaut) : 833 Mo → 173 Mo ; rechargement pendant la dictée suivante, sans délai perceptible ;
+  - ✅ historique optionnel (désactivé par défaut), limité aux N dernières dictées, effacé quand on le désactive.
+- **V3 :** réglages par application, ou « Power Mode » (ex. dans Slack : ton familier ; dans Mail : formel ; dans VS Code : sans mise en forme) ; prompts de reformulation personnalisables.
+- **Plus tard :** modèles plus légers pour les Mac à 8 Go, commandes vocales (« nouvelle ligne », « point »).
 
 ---
 

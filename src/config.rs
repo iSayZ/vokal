@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::app::ActivationMode;
+use crate::hotkey::Hotkey;
 use crate::models::WhisperModel;
 use crate::paths;
 
@@ -28,6 +29,17 @@ pub struct Config {
     pub model: String,
     /// « both », « hold » ou « toggle ».
     pub activation: String,
+    /// Touche de dictée (voir `Hotkey::id`).
+    pub hotkey: String,
+    /// Identifiant du micro, vide = micro du système.
+    pub microphone: String,
+    /// Libère le modèle de la mémoire après ce nombre de minutes sans
+    /// dictée (0 = jamais). Il se recharge au début de la dictée suivante.
+    pub unload_after_min: u32,
+    /// Garder les dernières dictées (désactivé par défaut).
+    pub history: bool,
+    /// Nombre de dictées gardées ; les plus anciennes sont supprimées.
+    pub history_max: u32,
     /// Aperçu du texte dans la fenêtre flottante pendant la dictée.
     pub live_preview: bool,
     pub sounds: bool,
@@ -45,6 +57,11 @@ impl Default for Config {
             language: "fr".into(),
             model: WhisperModel::default().id().into(),
             activation: "both".into(),
+            hotkey: Hotkey::default().id().into(),
+            microphone: String::new(),
+            unload_after_min: 15,
+            history: false,
+            history_max: 50,
             live_preview: true,
             sounds: true,
             launch_at_login: false,
@@ -92,6 +109,19 @@ impl Config {
 
     pub fn rewrite_model(&self) -> Option<String> {
         self.ai_rewrite.then(|| self.ai_model.clone())
+    }
+
+    pub fn hotkey(&self) -> Hotkey {
+        Hotkey::from_id(&self.hotkey).unwrap_or_default()
+    }
+
+    pub fn microphone(&self) -> Option<String> {
+        (!self.microphone.is_empty()).then(|| self.microphone.clone())
+    }
+
+    pub fn unload_after(&self) -> Option<std::time::Duration> {
+        (self.unload_after_min > 0)
+            .then(|| std::time::Duration::from_secs(u64::from(self.unload_after_min) * 60))
     }
 
     pub fn activation_mode(&self) -> ActivationMode {

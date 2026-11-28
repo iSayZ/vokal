@@ -6,6 +6,10 @@
 //! et le morceau en cours est retranscrit régulièrement en mode rapide pour
 //! l'aperçu (texte « provisoire »). À l'arrêt, il ne reste que le dernier
 //! morceau à transcrire : le texte arrive vite, même après une longue dictée.
+//!
+//! Après un temps sans dictée (réglable), le modèle est libéré de la mémoire ;
+//! il est rechargé (≈ 1 s) dès le début de la dictée suivante, pendant que
+//! l'enregistrement continue.
 
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -35,6 +39,8 @@ pub enum EngineEvent {
     },
     Loading,
     Ready,
+    /// Modèle libéré de la mémoire après inactivité (rechargé à la prochaine dictée).
+    Unloaded,
     /// Aperçu pendant l'enregistrement.
     Preview {
         committed: String,
@@ -59,6 +65,7 @@ enum Cmd {
     Finish(Recording),
     Cancel,
     Reload(WhisperModel),
+    SetIdleUnload(Option<Duration>),
     Shutdown,
 }
 
@@ -74,11 +81,16 @@ impl Drop for Engine {
 }
 
 impl Engine {
-    pub fn spawn(model: WhisperModel, notify: impl Fn(EngineEvent) + Send + 'static) -> Self {
+    /// `idle_unload` : libère le modèle après ce délai sans dictée.
+    pub fn spawn(
+        model: WhisperModel,
+        idle_unload: Option<Duration>,
+        notify: impl Fn(EngineEvent) + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
         let handle = std::thread::Builder::new()
             .name("vokal-engine".into())
-            .spawn(move || run(model, rx, notify))
+            .spawn(move || run(model, idle_unload, rx, notify))
             .expect("thread de transcription");
         Self {
             tx,
@@ -118,27 +130,55 @@ impl Engine {
     pub fn reload(&self, model: WhisperModel) {
         let _ = self.tx.send(Cmd::Reload(model));
     }
+
+    /// Délai d'inactivité avant de libérer le modèle (`None` = jamais).
+    pub fn set_idle_unload(&self, after: Option<Duration>) {
+        let _ = self.tx.send(Cmd::SetIdleUnload(after));
+    }
 }
 
-fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent)) {
+fn run(
+    mut model: WhisperModel,
+    mut idle_unload: Option<Duration>,
+    rx: mpsc::Receiver<Cmd>,
+    notify: impl Fn(EngineEvent),
+) {
     let mut transcriber = load_or_report(model, &notify);
     let mut session: Option<Session> = None;
+    // Vrai quand le modèle a été libéré volontairement (et non après une erreur).
+    let mut asleep = false;
+    let mut last_used = Instant::now();
 
     loop {
-        let cmd = if session.is_some() {
-            match rx.recv_timeout(TICK) {
+        let timeout = if session.is_some() {
+            Some(TICK)
+        } else {
+            match (idle_unload, &transcriber) {
+                (Some(after), Some(_)) => Some(after.saturating_sub(last_used.elapsed())),
+                _ => None,
+            }
+        };
+        let cmd = match timeout {
+            Some(t) => match rx.recv_timeout(t) {
                 Ok(c) => Some(c),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            match rx.recv() {
+            },
+            None => match rx.recv() {
                 Ok(c) => Some(c),
                 Err(_) => return,
-            }
+            },
         };
 
         match cmd {
+            None if session.is_none() => {
+                // Inactivité : on libère le modèle (mémoire et GPU).
+                if transcriber.take().is_some() {
+                    asleep = true;
+                    tracing::info!("Modèle libéré de la mémoire (inactivité)");
+                    notify(EngineEvent::Unloaded);
+                }
+            }
             None => {
                 if let (Some(s), Some(t)) = (session.as_mut(), transcriber.as_mut()) {
                     if let Err(e) = s.tick(t) {
@@ -155,13 +195,26 @@ fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent
                 tap,
                 options,
                 preview,
-            }) => session = Some(Session::new(tap, options, preview)),
-            Some(Cmd::Cancel) => session = None,
+            }) => {
+                // L'audio continue d'être capturé pendant le rechargement.
+                if transcriber.is_none() && std::mem::take(&mut asleep) {
+                    transcriber = load_or_report(model, &notify);
+                }
+                session = Some(Session::new(tap, options, preview));
+            }
+            Some(Cmd::Cancel) => {
+                session = None;
+                last_used = Instant::now();
+            }
             Some(Cmd::Shutdown) => return,
+            Some(Cmd::SetIdleUnload(after)) => idle_unload = after,
             Some(Cmd::Finish(recording)) => {
                 let s = session
                     .take()
                     .unwrap_or_else(|| Session::detached(recording.sample_rate));
+                if transcriber.is_none() && std::mem::take(&mut asleep) {
+                    transcriber = load_or_report(model, &notify);
+                }
                 let Some(t) = transcriber.as_mut() else {
                     notify(EngineEvent::Error("Le modèle n'est pas chargé".into()));
                     continue;
@@ -184,11 +237,15 @@ fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent
                     }
                     Err(e) => notify(EngineEvent::Error(format!("{e:#}"))),
                 }
+                last_used = Instant::now();
             }
             Some(Cmd::Reload(m)) => {
+                model = m;
                 session = None;
+                asleep = false;
                 drop(transcriber.take()); // libère la mémoire avant de charger l'autre
                 transcriber = load_or_report(m, &notify);
+                last_used = Instant::now();
             }
         }
     }

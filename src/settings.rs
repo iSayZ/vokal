@@ -19,12 +19,26 @@ const SIZE: (f64, f64) = (800.0, 600.0);
 
 /// Message reçu de la page.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
     Ready,
-    Config { config: Config },
-    Dictionary { dictionary: Dictionary },
-    Open { what: String },
+    Config {
+        config: Config,
+    },
+    Dictionary {
+        dictionary: Dictionary,
+    },
+    Open {
+        what: String,
+    },
+    /// Copier un texte de l'historique.
+    Copy {
+        text: String,
+    },
+    HistoryDelete {
+        at: u64,
+    },
+    HistoryClear,
 }
 
 pub struct SettingsWindow {

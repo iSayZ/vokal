@@ -7,6 +7,7 @@ pub mod config;
 pub mod dictionary;
 pub mod engine;
 pub mod enhance;
+pub mod history;
 pub mod hotkey;
 pub mod models;
 pub mod overlay;

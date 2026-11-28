@@ -73,9 +73,50 @@ impl AudioTap {
     }
 }
 
+/// Un micro disponible : identifiant stable (gardé dans la config) et nom affiché.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct InputDevice {
+    pub id: String,
+    pub name: String,
+}
+
+/// Micros branchés, dans l'ordre du système.
+pub fn input_devices() -> Vec<InputDevice> {
+    let Ok(devices) = cpal::default_host().input_devices() else {
+        return vec![];
+    };
+    devices
+        .filter_map(|d| {
+            Some(InputDevice {
+                id: d.id().ok()?.to_string(),
+                name: d.description().map(|x| x.name().to_string()).ok()?,
+            })
+        })
+        .collect()
+}
+
+/// Micro choisi (`id`), ou celui du système s'il est absent ou débranché.
+fn pick_device(id: Option<&str>) -> Result<cpal::Device> {
+    let host = cpal::default_host();
+    if let Some(id) = id {
+        match id
+            .parse::<cpal::DeviceId>()
+            .ok()
+            .and_then(|i| host.device_by_id(&i))
+        {
+            Some(d) => return Ok(d),
+            None => tracing::warn!("Micro « {id} » introuvable, micro du système utilisé"),
+        }
+    }
+    host.default_input_device()
+        .ok_or_else(|| anyhow!("Aucun micro détecté"))
+}
+
 impl Recorder {
-    /// Démarre l'enregistrement sur le micro par défaut.
-    pub fn start() -> Result<Self> {
+    /// Démarre l'enregistrement sur le micro `device` (identifiant de
+    /// [`input_devices`]) ou, à défaut, sur celui du système.
+    pub fn start(device: Option<&str>) -> Result<Self> {
+        let device_id = device.map(str::to_string);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<u32>>(1);
         let level = Arc::new(AtomicU32::new(0));
@@ -88,9 +129,7 @@ impl Recorder {
             .spawn(move || -> Result<Recording> {
                 let buffer = buffer_thread;
                 let setup = (|| -> Result<(cpal::Stream, u32)> {
-                    let device = cpal::default_host()
-                        .default_input_device()
-                        .ok_or_else(|| anyhow!("Aucun micro détecté"))?;
+                    let device = pick_device(device_id.as_deref())?;
                     let supported = device
                         .default_input_config()
                         .context("Configuration du micro illisible")?;

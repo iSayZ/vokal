@@ -56,6 +56,13 @@ fn restore(pb: &NSPasteboard, snap: &Snapshot) {
     pb.writeObjects(&NSArray::from_retained_slice(&items));
 }
 
+/// Copie `text` dans le presse-papiers (bouton « Copier » de l'historique).
+pub fn copy(text: &str) {
+    let pb = NSPasteboard::generalPasteboard();
+    pb.clearContents();
+    pb.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+}
+
 /// Colle `text` à l'emplacement du curseur.
 pub fn paste(text: &str) -> Result<()> {
     let pb = NSPasteboard::generalPasteboard();

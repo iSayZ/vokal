@@ -30,10 +30,15 @@ pub enum ActivationMode {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
     Starting,
-    Downloading { label: String, progress: f32 },
+    Downloading {
+        label: String,
+        progress: f32,
+    },
     Loading,
     NeedsAccessibility,
     Ready,
+    /// Prêt, modèle libéré de la mémoire (rechargé au début de la dictée).
+    Asleep,
     Recording,
     Transcribing,
     Error(String),
@@ -63,6 +68,8 @@ pub struct Controller {
     swallow_up: bool,
     last_error: Option<String>,
     pub live_preview: bool,
+    /// Micro choisi (`None` = micro du système).
+    pub microphone: Option<String>,
     /// Aperçu courant : (texte validé, texte provisoire).
     preview: (String, String),
     levels: VecDeque<f32>,
@@ -85,6 +92,7 @@ impl Controller {
             swallow_up: false,
             last_error: None,
             live_preview: true,
+            microphone: None,
             preview: (String::new(), String::new()),
             levels: VecDeque::from(vec![0.0; LEVEL_HISTORY]),
             recording_started: None,
@@ -129,6 +137,10 @@ impl Controller {
         self.engine_status = Status::Loading;
         self.last_error = None;
         self.engine.reload(model);
+    }
+
+    pub fn set_idle_unload(&self, after: Option<Duration>) {
+        self.engine.set_idle_unload(after);
     }
 
     pub fn set_accessibility(&mut self, granted: bool) {
@@ -188,9 +200,9 @@ impl Controller {
                 }
             }
             KeyEvent::Combo => {
-                // ⌥ droite servait de modificateur (é, {, …) : pas une dictée.
+                // La touche servait de modificateur (é, {, ⌘C…) : pas une dictée.
                 if matches!(self.phase, Phase::Recording { latched: false, .. }) {
-                    tracing::debug!("Combinaison ⌥ + touche : enregistrement annulé");
+                    tracing::debug!("Combinaison de touches : enregistrement annulé");
                     self.cancel(false);
                     self.swallow_up = true;
                 }
@@ -210,6 +222,7 @@ impl Controller {
             }
             EngineEvent::Loading => self.engine_status = Status::Loading,
             EngineEvent::Ready => self.engine_status = Status::Ready,
+            EngineEvent::Unloaded => self.engine_status = Status::Asleep,
             EngineEvent::Preview {
                 committed,
                 tentative,
@@ -249,7 +262,7 @@ impl Controller {
             self.fail("Micro non autorisé — voir Réglages › Autorisations".into());
             return;
         }
-        match Recorder::start() {
+        match Recorder::start(self.microphone.as_deref()) {
             Ok(recorder) => {
                 sounds::start();
                 self.shared.recording.store(true, Ordering::Relaxed);

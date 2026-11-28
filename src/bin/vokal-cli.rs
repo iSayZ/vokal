@@ -2,6 +2,7 @@
 //!
 //!   vokal-cli [SECONDES] [--lang fr|en|auto] [--model turbo-q5|turbo]
 //!             [--vocab "Mot1,Mot2"] [--repeat N] [--file audio.wav]
+//!   vokal-cli --mics      (liste les micros)
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ struct Args {
     file: Option<String>,
     live: bool,
     rewrite: Option<String>,
+    /// Avec --live : libère le modèle après N s, puis rejoue la dictée.
+    idle: Option<f32>,
 }
 
 fn parse_args() -> Result<Args> {
@@ -33,6 +36,7 @@ fn parse_args() -> Result<Args> {
         file: None,
         live: false,
         rewrite: None,
+        idle: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -60,6 +64,7 @@ fn parse_args() -> Result<Args> {
             "--file" => args.file = it.next(),
             "--live" => args.live = true,
             "--rewrite" => args.rewrite = Some(vokal::enhance::DEFAULT_MODEL.into()),
+            "--idle" => args.idle = it.next().and_then(|n| n.parse().ok()),
             "--repeat" => args.repeat = it.next().and_then(|n| n.parse().ok()).unwrap_or(1),
             "-h" | "--help" => {
                 println!(
@@ -110,6 +115,12 @@ fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
         )
         .init();
+    if std::env::args().any(|a| a == "--mics") {
+        for d in vokal::audio::input_devices() {
+            println!("{}\t{}", d.name, d.id);
+        }
+        return Ok(());
+    }
     let args = parse_args()?;
 
     if args.live {
@@ -182,7 +193,7 @@ fn main() -> Result<()> {
 
 fn record(seconds: f32) -> Result<Recording> {
     println!("🎙  Parle maintenant ({seconds} s)…");
-    let recorder = Recorder::start()?;
+    let recorder = Recorder::start(None)?;
     let start = Instant::now();
     while start.elapsed().as_secs_f32() < seconds {
         let level = (recorder.level() * 300.0).min(30.0) as usize;
@@ -231,9 +242,9 @@ fn simulate_live(path: &str, args: &Args) -> Result<()> {
     use vokal::audio::AudioTap;
     use vokal::engine::{Engine, EngineEvent};
 
-    let recording = read_wav(path)?;
     let (tx, rx) = mpsc::channel();
-    let engine = Engine::spawn(args.model, move |e| {
+    let idle = args.idle.map(Duration::from_secs_f32);
+    let engine = Engine::spawn(args.model, idle, move |e| {
         let _ = tx.send(e);
     });
     for e in rx.iter() {
@@ -244,51 +255,81 @@ fn simulate_live(path: &str, args: &Args) -> Result<()> {
         }
     }
 
-    let buffer = Arc::new(Mutex::new(Vec::new()));
-    let opts = Options {
-        language: args.language.clone(),
-        vocabulary: args.vocabulary.clone(),
-        rewrite_model: args.rewrite.clone(),
-        ..Default::default()
-    };
-    engine.start(
-        AudioTap::from_buffer(buffer.clone(), recording.sample_rate),
-        opts,
-        true,
-    );
+    let rounds = if idle.is_some() { 2 } else { 1 };
+    for round in 0..rounds {
+        if round > 0 {
+            println!("\n💾 mémoire avant veille : {} Mo", rss_mb());
+            for e in rx.iter() {
+                if let EngineEvent::Unloaded = e {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            println!("💤 modèle libéré — mémoire : {} Mo\n", rss_mb());
+        }
+        let recording = read_wav(path)?;
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let opts = Options {
+            language: args.language.clone(),
+            vocabulary: args.vocabulary.clone(),
+            rewrite_model: args.rewrite.clone(),
+            ..Default::default()
+        };
+        engine.start(
+            AudioTap::from_buffer(buffer.clone(), recording.sample_rate),
+            opts,
+            true,
+        );
 
-    let start = Instant::now();
-    let block = (recording.sample_rate / 20) as usize; // 50 ms
-    for chunk in recording.samples.chunks(block) {
-        buffer.lock().unwrap().extend_from_slice(chunk);
-        std::thread::sleep(Duration::from_millis(50));
-        while let Ok(e) = rx.try_recv() {
-            if let EngineEvent::Preview {
-                committed,
-                tentative,
-            } = e
-            {
-                println!(
-                    "[{:5.1} s] ✔ {committed}\n          … {tentative}",
-                    start.elapsed().as_secs_f32()
-                );
+        let start = Instant::now();
+        let block = (recording.sample_rate / 20) as usize; // 50 ms
+        for chunk in recording.samples.chunks(block) {
+            buffer.lock().unwrap().extend_from_slice(chunk);
+            std::thread::sleep(Duration::from_millis(50));
+            while let Ok(e) = rx.try_recv() {
+                if let EngineEvent::Preview {
+                    committed,
+                    tentative,
+                } = e
+                {
+                    println!(
+                        "[{:5.1} s] ✔ {committed}\n          … {tentative}",
+                        start.elapsed().as_secs_f32()
+                    );
+                }
             }
         }
-    }
-    let t = Instant::now();
-    engine.finish(recording);
-    for e in rx.iter() {
-        match e {
-            EngineEvent::Transcribed { text, .. } => {
-                println!(
-                    "\n⏱  texte final {} ms après la fin\n📝 {text}",
-                    t.elapsed().as_millis()
-                );
-                break;
+        let t = Instant::now();
+        engine.finish(recording);
+        for e in rx.iter() {
+            match e {
+                EngineEvent::Transcribed { text, .. } => {
+                    println!(
+                        "\n⏱  texte final {} ms après la fin\n📝 {text}",
+                        t.elapsed().as_millis()
+                    );
+                    break;
+                }
+                EngineEvent::Error(m) => bail!(m),
+                EngineEvent::Loading => println!("   (rechargement du modèle…)"),
+                _ => {}
             }
-            EngineEvent::Error(m) => bail!(m),
-            _ => {}
         }
     }
     Ok(())
+}
+
+/// Mémoire résidente du processus, en Mo.
+fn rss_mb() -> u64 {
+    std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+        .map_or(0, |kb| kb / 1024)
 }
