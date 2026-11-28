@@ -21,3 +21,12 @@ Prérequis : Xcode, [Homebrew](https://brew.sh), puis `brew install rustup cmake
 ```
 
 La signature avec un certificat fixe permet à macOS de garder les autorisations (micro, accessibilité) d'un build à l'autre.
+
+## Tester le moteur en ligne de commande
+
+```bash
+cargo run --release --bin vokal-cli -- 5                 # parle 5 s, affiche le texte
+cargo run --release --bin vokal-cli -- 8 --vocab "Relansy,Supabase"
+cargo run --release --bin vokal-cli -- --file audio.wav  # transcrit un fichier
+```
+Le premier lancement télécharge le modèle (≈ 550 Mo) dans `~/Library/Application Support/Vokal/models/`.
