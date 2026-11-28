@@ -47,20 +47,46 @@ pub struct Recorder {
     stop_tx: Sender<()>,
     handle: JoinHandle<Result<Recording>>,
     level: Arc<AtomicU32>,
+    tap: AudioTap,
+}
+
+/// Accès en lecture à l'audio pendant l'enregistrement (aperçu en direct).
+#[derive(Clone)]
+pub struct AudioTap {
+    buffer: Arc<Mutex<Vec<f32>>>,
+    pub sample_rate: u32,
+}
+
+impl AudioTap {
+    /// Tap sur un tampon fourni (tests, simulation).
+    pub fn from_buffer(buffer: Arc<Mutex<Vec<f32>>>, sample_rate: u32) -> Self {
+        Self {
+            buffer,
+            sample_rate,
+        }
+    }
+
+    /// Échantillons mono capturés à partir de `offset`.
+    pub fn read_from(&self, offset: usize) -> Vec<f32> {
+        let b = self.buffer.lock().unwrap();
+        b.get(offset..).map(<[f32]>::to_vec).unwrap_or_default()
+    }
 }
 
 impl Recorder {
     /// Démarre l'enregistrement sur le micro par défaut.
     pub fn start() -> Result<Self> {
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<()>>(1);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<u32>>(1);
         let level = Arc::new(AtomicU32::new(0));
         let level_cb = level.clone();
+        let buffer = Arc::new(Mutex::new(Vec::<f32>::with_capacity(48_000 * 30)));
+        let buffer_thread = buffer.clone();
 
         let handle = std::thread::Builder::new()
             .name("vokal-audio".into())
             .spawn(move || -> Result<Recording> {
-                let buffer = Arc::new(Mutex::new(Vec::<f32>::with_capacity(48_000 * 30)));
+                let buffer = buffer_thread;
                 let setup = (|| -> Result<(cpal::Stream, u32)> {
                     let device = cpal::default_host()
                         .default_input_device()
@@ -86,7 +112,7 @@ impl Recorder {
 
                 let (stream, sample_rate) = match setup {
                     Ok(v) => {
-                        let _ = ready_tx.send(Ok(()));
+                        let _ = ready_tx.send(Ok(v.1));
                         v
                     }
                     Err(e) => {
@@ -98,26 +124,34 @@ impl Recorder {
 
                 let _ = stop_rx.recv(); // attend stop() (ou l'abandon du Recorder)
                 drop(stream);
-                let samples = std::mem::take(&mut *buffer.lock().unwrap());
+                let samples = buffer.lock().unwrap().clone();
                 Ok(Recording {
                     samples,
                     sample_rate,
                 })
             })?;
 
-        ready_rx
+        let sample_rate = ready_rx
             .recv()
             .map_err(|_| anyhow!("Le thread audio s'est arrêté"))??;
         Ok(Self {
             stop_tx,
             handle,
             level,
+            tap: AudioTap {
+                buffer,
+                sample_rate,
+            },
         })
     }
 
     /// Niveau sonore instantané (RMS du dernier bloc), pour l'affichage.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    pub fn tap(&self) -> AudioTap {
+        self.tap.clone()
     }
 
     /// Arrête l'enregistrement et renvoie l'audio capturé.

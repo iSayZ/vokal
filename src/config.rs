@@ -1,0 +1,115 @@
+//! Réglages persistants : `~/Library/Application Support/Vokal/config.toml`.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::app::ActivationMode;
+use crate::models::WhisperModel;
+use crate::paths;
+
+/// Langues proposées dans le menu : (code, libellé). `auto` = détection.
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("fr", "Français"),
+    ("en", "Anglais"),
+    ("es", "Espagnol"),
+    ("de", "Allemand"),
+    ("it", "Italien"),
+    ("auto", "Détection automatique"),
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Code langue ou « auto ».
+    pub language: String,
+    /// Identifiant du modèle (« turbo-q5 », « turbo »).
+    pub model: String,
+    /// « both », « hold » ou « toggle ».
+    pub activation: String,
+    /// Aperçu du texte dans la fenêtre flottante pendant la dictée.
+    pub live_preview: bool,
+    pub sounds: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            language: "fr".into(),
+            model: WhisperModel::default().id().into(),
+            activation: "both".into(),
+            live_preview: true,
+            sounds: true,
+        }
+    }
+}
+
+impl Config {
+    pub fn path() -> PathBuf {
+        paths::data_dir().join("config.toml")
+    }
+
+    /// Charge la config (valeurs par défaut si absente ou illisible).
+    pub fn load() -> Self {
+        match fs::read_to_string(Self::path()) {
+            Ok(s) => toml::from_str(&s).unwrap_or_else(|e| {
+                tracing::warn!("config.toml illisible ({e}), valeurs par défaut");
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self) {
+        let _ = fs::create_dir_all(paths::data_dir());
+        match toml::to_string_pretty(self) {
+            Ok(s) => {
+                if let Err(e) = fs::write(Self::path(), s) {
+                    tracing::error!("Écriture de config.toml : {e}");
+                }
+            }
+            Err(e) => tracing::error!("Sérialisation de la config : {e}"),
+        }
+    }
+
+    pub fn whisper_model(&self) -> WhisperModel {
+        WhisperModel::from_id(&self.model).unwrap_or_default()
+    }
+
+    pub fn language_code(&self) -> Option<String> {
+        (self.language != "auto").then(|| self.language.clone())
+    }
+
+    pub fn activation_mode(&self) -> ActivationMode {
+        match self.activation.as_str() {
+            "hold" => ActivationMode::Hold,
+            "toggle" => ActivationMode::Toggle,
+            _ => ActivationMode::Both,
+        }
+    }
+}
+
+impl ActivationMode {
+    pub const ALL: [ActivationMode; 3] = [
+        ActivationMode::Both,
+        ActivationMode::Hold,
+        ActivationMode::Toggle,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ActivationMode::Both => "both",
+            ActivationMode::Hold => "hold",
+            ActivationMode::Toggle => "toggle",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ActivationMode::Both => "Les deux (court = basculer, long = maintenir)",
+            ActivationMode::Hold => "Maintenir uniquement",
+            ActivationMode::Toggle => "Basculer uniquement",
+        }
+    }
+}

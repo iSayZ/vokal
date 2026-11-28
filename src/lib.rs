@@ -2,9 +2,11 @@
 
 pub mod app;
 pub mod audio;
+pub mod config;
 pub mod engine;
 pub mod hotkey;
 pub mod models;
+pub mod overlay;
 pub mod paste;
 pub mod paths;
 pub mod permissions;

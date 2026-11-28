@@ -1,10 +1,11 @@
 //! Machine à états de la dictée : touche → enregistrement → transcription → collage.
 
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::audio::Recorder;
-use crate::engine::{Engine, EngineEvent, Job};
+use crate::engine::{Engine, EngineEvent};
 use crate::hotkey::{KeyEvent, TapShared};
 use crate::transcriber::Options;
 use crate::{paste, sounds};
@@ -13,6 +14,8 @@ use crate::{paste, sounds};
 const HOLD_THRESHOLD: Duration = Duration::from_millis(350);
 /// Enregistrements plus courts : considérés comme un appui accidentel.
 const MIN_RECORDING_SECS: f32 = 0.25;
+/// Nombre de niveaux sonores gardés pour la forme d'onde.
+pub const LEVEL_HISTORY: usize = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActivationMode {
@@ -59,6 +62,11 @@ pub struct Controller {
     /// Ignore le prochain relâchement (l'appui servait à arrêter).
     swallow_up: bool,
     last_error: Option<String>,
+    pub live_preview: bool,
+    /// Aperçu courant : (texte validé, texte provisoire).
+    preview: (String, String),
+    levels: VecDeque<f32>,
+    recording_started: Option<Instant>,
 }
 
 impl Controller {
@@ -74,7 +82,50 @@ impl Controller {
             pending: 0,
             swallow_up: false,
             last_error: None,
+            live_preview: true,
+            preview: (String::new(), String::new()),
+            levels: VecDeque::from(vec![0.0; LEVEL_HISTORY]),
+            recording_started: None,
         }
+    }
+
+    /// À appeler régulièrement pendant l'enregistrement (forme d'onde).
+    pub fn sample_level(&mut self) {
+        if let Phase::Recording { recorder, .. } = &self.phase {
+            self.levels.pop_front();
+            self.levels.push_back(recorder.level());
+        }
+    }
+
+    pub fn levels(&self) -> &VecDeque<f32> {
+        &self.levels
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.recording_started
+            .map(|t| t.elapsed())
+            .unwrap_or_default()
+    }
+
+    pub fn preview(&self) -> (&str, &str) {
+        (&self.preview.0, &self.preview.1)
+    }
+
+    /// Vrai pendant l'enregistrement ou la transcription.
+    pub fn is_busy(&self) -> bool {
+        matches!(self.phase, Phase::Recording { .. }) || self.pending > 0
+    }
+
+    /// Arrêt propre avant de quitter.
+    pub fn shutdown(&mut self) {
+        self.cancel(false);
+        self.engine.shutdown();
+    }
+
+    pub fn reload_model(&mut self, model: crate::models::WhisperModel) {
+        self.engine_status = Status::Loading;
+        self.last_error = None;
+        self.engine.reload(model);
     }
 
     pub fn set_accessibility(&mut self, granted: bool) {
@@ -156,6 +207,14 @@ impl Controller {
             }
             EngineEvent::Loading => self.engine_status = Status::Loading,
             EngineEvent::Ready => self.engine_status = Status::Ready,
+            EngineEvent::Preview {
+                committed,
+                tentative,
+            } => {
+                if matches!(self.phase, Phase::Recording { .. }) {
+                    self.preview = (committed, tentative);
+                }
+            }
             EngineEvent::Transcribed { text, millis } => {
                 self.pending = self.pending.saturating_sub(1);
                 tracing::info!("Transcription en {millis} ms");
@@ -186,6 +245,11 @@ impl Controller {
             Ok(recorder) => {
                 sounds::start();
                 self.shared.recording.store(true, Ordering::Relaxed);
+                self.engine
+                    .start(recorder.tap(), self.options.clone(), self.live_preview);
+                self.preview = Default::default();
+                self.levels.iter_mut().for_each(|l| *l = 0.0);
+                self.recording_started = Some(Instant::now());
                 self.phase = Phase::Recording {
                     recorder,
                     pressed_at: Instant::now(),
@@ -198,6 +262,7 @@ impl Controller {
 
     fn take_recorder(&mut self) -> Option<Recorder> {
         self.shared.recording.store(false, Ordering::Relaxed);
+        self.recording_started = None;
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Recording { recorder, .. } => Some(recorder),
             Phase::Idle => None,
@@ -212,19 +277,20 @@ impl Controller {
             Ok(recording) if recording.duration_secs() >= MIN_RECORDING_SECS => {
                 sounds::stop();
                 self.pending += 1;
-                self.engine.submit(Job {
-                    recording,
-                    options: self.options.clone(),
-                });
+                self.engine.finish(recording);
             }
-            Ok(_) => {} // appui accidentel
-            Err(e) => self.fail(format!("Enregistrement : {e:#}")),
+            Ok(_) => self.engine.cancel(), // appui accidentel
+            Err(e) => {
+                self.engine.cancel();
+                self.fail(format!("Enregistrement : {e:#}"));
+            }
         }
     }
 
     fn cancel(&mut self, with_sound: bool) {
         if let Some(r) = self.take_recorder() {
             let _ = r.stop();
+            self.engine.cancel();
             if with_sound {
                 sounds::cancel();
             }

@@ -19,6 +19,7 @@ struct Args {
     vocabulary: Vec<String>,
     repeat: usize,
     file: Option<String>,
+    live: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -29,6 +30,7 @@ fn parse_args() -> Result<Args> {
         vocabulary: vec![],
         repeat: 1,
         file: None,
+        live: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -54,6 +56,7 @@ fn parse_args() -> Result<Args> {
                     .collect();
             }
             "--file" => args.file = it.next(),
+            "--live" => args.live = true,
             "--repeat" => args.repeat = it.next().and_then(|n| n.parse().ok()).unwrap_or(1),
             "-h" | "--help" => {
                 println!(
@@ -105,6 +108,13 @@ fn main() -> Result<()> {
         )
         .init();
     let args = parse_args()?;
+
+    if args.live {
+        let Some(path) = args.file.clone() else {
+            bail!("--live nécessite --file");
+        };
+        return simulate_live(&path, &args);
+    }
 
     let model_path = download(&args.model.asset())?;
     let vad_path = download(&models::VAD)?;
@@ -207,4 +217,72 @@ fn read_wav(path: &str) -> Result<Recording> {
         samples,
         sample_rate: spec.sample_rate,
     })
+}
+
+/// Rejoue un fichier en temps réel à travers le moteur de l'app (découpage
+/// aux pauses + aperçu), comme si l'utilisateur parlait.
+fn simulate_live(path: &str, args: &Args) -> Result<()> {
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use vokal::audio::AudioTap;
+    use vokal::engine::{Engine, EngineEvent};
+
+    let recording = read_wav(path)?;
+    let (tx, rx) = mpsc::channel();
+    let engine = Engine::spawn(args.model, move |e| {
+        let _ = tx.send(e);
+    });
+    for e in rx.iter() {
+        match e {
+            EngineEvent::Ready => break,
+            EngineEvent::Error(m) => bail!(m),
+            _ => {}
+        }
+    }
+
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let opts = Options {
+        language: args.language.clone(),
+        vocabulary: args.vocabulary.clone(),
+    };
+    engine.start(
+        AudioTap::from_buffer(buffer.clone(), recording.sample_rate),
+        opts,
+        true,
+    );
+
+    let start = Instant::now();
+    let block = (recording.sample_rate / 20) as usize; // 50 ms
+    for chunk in recording.samples.chunks(block) {
+        buffer.lock().unwrap().extend_from_slice(chunk);
+        std::thread::sleep(Duration::from_millis(50));
+        while let Ok(e) = rx.try_recv() {
+            if let EngineEvent::Preview {
+                committed,
+                tentative,
+            } = e
+            {
+                println!(
+                    "[{:5.1} s] ✔ {committed}\n          … {tentative}",
+                    start.elapsed().as_secs_f32()
+                );
+            }
+        }
+    }
+    let t = Instant::now();
+    engine.finish(recording);
+    for e in rx.iter() {
+        match e {
+            EngineEvent::Transcribed { text, .. } => {
+                println!(
+                    "\n⏱  texte final {} ms après la fin\n📝 {text}",
+                    t.elapsed().as_millis()
+                );
+                break;
+            }
+            EngineEvent::Error(m) => bail!(m),
+            _ => {}
+        }
+    }
+    Ok(())
 }

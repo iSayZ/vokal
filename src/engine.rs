@@ -1,15 +1,28 @@
 //! Thread de transcription : charge le modèle une fois (téléchargement si
-//! besoin), puis traite les enregistrements un par un.
+//! besoin), puis gère les sessions de dictée.
+//!
+//! Pendant l'enregistrement, l'audio est découpé aux pauses naturelles :
+//! chaque morceau terminé est transcrit une fois pour toutes (texte « validé »),
+//! et le morceau en cours est retranscrit régulièrement en mode rapide pour
+//! l'aperçu (texte « provisoire »). À l'arrêt, il ne reste que le dernier
+//! morceau à transcrire : le texte arrive vite, même après une longue dictée.
 
-use std::sync::mpsc::{self, Sender};
-use std::time::Instant;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::audio::Recording;
+use crate::audio::{self, AudioTap, Recording, WHISPER_SAMPLE_RATE};
 use crate::models::{self, WhisperModel};
 use crate::postprocess;
-use crate::transcriber::{Options, Transcriber};
+use crate::transcriber::{Options, Pass, Transcriber};
+
+/// Intervalle entre deux passes pendant l'enregistrement.
+const TICK: Duration = Duration::from_millis(700);
+/// Silence après la parole qui marque la fin d'un morceau.
+const PAUSE_SECS: f32 = 0.7;
+/// Taille maximale d'un morceau (Whisper travaille sur des fenêtres de 30 s).
+const MAX_CHUNK_SECS: f32 = 24.0;
 
 #[derive(Debug, Clone)]
 pub enum EngineEvent {
@@ -20,6 +33,11 @@ pub enum EngineEvent {
     },
     Loading,
     Ready,
+    /// Aperçu pendant l'enregistrement.
+    Preview {
+        committed: String,
+        tentative: String,
+    },
     /// Texte final (vide = rien à coller).
     Transcribed {
         text: String,
@@ -28,54 +46,152 @@ pub enum EngineEvent {
     Error(String),
 }
 
-pub struct Job {
-    pub recording: Recording,
-    pub options: Options,
+enum Cmd {
+    Start {
+        tap: AudioTap,
+        options: Options,
+        preview: bool,
+    },
+    Finish(Recording),
+    Cancel,
+    Reload(WhisperModel),
+    Shutdown,
 }
 
 pub struct Engine {
-    tx: Sender<Job>,
+    tx: Sender<Cmd>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 impl Engine {
     pub fn spawn(model: WhisperModel, notify: impl Fn(EngineEvent) + Send + 'static) -> Self {
-        let (tx, rx) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        let handle = std::thread::Builder::new()
             .name("vokal-engine".into())
-            .spawn(move || {
-                let mut transcriber = match load(model, &notify) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        tracing::error!("Chargement du modèle : {e:#}");
-                        notify(EngineEvent::Error(format!("{e:#}")));
-                        return;
-                    }
-                };
-                notify(EngineEvent::Ready);
-
-                for job in rx {
-                    let t = Instant::now();
-                    let result = (|| -> Result<String> {
-                        let audio = job.recording.to_whisper()?;
-                        let raw = transcriber.transcribe(&audio, &job.options)?;
-                        Ok(postprocess::clean(&raw.text, &[]))
-                    })();
-                    let millis = t.elapsed().as_millis();
-                    match result {
-                        Ok(text) => {
-                            tracing::info!("Transcrit en {millis} ms : {text:?}");
-                            notify(EngineEvent::Transcribed { text, millis });
-                        }
-                        Err(e) => notify(EngineEvent::Error(format!("{e:#}"))),
-                    }
-                }
-            })
+            .spawn(move || run(model, rx, notify))
             .expect("thread de transcription");
-        Self { tx }
+        Self {
+            tx,
+            handle: Some(handle),
+        }
     }
 
-    pub fn submit(&self, job: Job) {
-        let _ = self.tx.send(job);
+    /// Libère le modèle (ressources Metal) et arrête le thread. À appeler
+    /// avant de quitter : whisper.cpp plante si le processus se termine
+    /// alors que le modèle est encore chargé.
+    pub fn shutdown(&mut self) {
+        let _ = self.tx.send(Cmd::Shutdown);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+
+    /// Début d'une dictée : le moteur suit l'audio en direct.
+    pub fn start(&self, tap: AudioTap, options: Options, preview: bool) {
+        let _ = self.tx.send(Cmd::Start {
+            tap,
+            options,
+            preview,
+        });
+    }
+
+    /// Fin de la dictée : transcrit ce qui reste et renvoie le texte complet.
+    pub fn finish(&self, recording: Recording) {
+        let _ = self.tx.send(Cmd::Finish(recording));
+    }
+
+    pub fn cancel(&self) {
+        let _ = self.tx.send(Cmd::Cancel);
+    }
+
+    /// Change de modèle (téléchargement si besoin).
+    pub fn reload(&self, model: WhisperModel) {
+        let _ = self.tx.send(Cmd::Reload(model));
+    }
+}
+
+fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent)) {
+    let mut transcriber = load_or_report(model, &notify);
+    let mut session: Option<Session> = None;
+
+    loop {
+        let cmd = if session.is_some() {
+            match rx.recv_timeout(TICK) {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            match rx.recv() {
+                Ok(c) => Some(c),
+                Err(_) => return,
+            }
+        };
+
+        match cmd {
+            None => {
+                if let (Some(s), Some(t)) = (session.as_mut(), transcriber.as_mut()) {
+                    if let Err(e) = s.tick(t) {
+                        tracing::warn!("Aperçu : {e:#}");
+                    } else if s.preview {
+                        notify(EngineEvent::Preview {
+                            committed: s.committed.clone(),
+                            tentative: s.tentative.clone(),
+                        });
+                    }
+                }
+            }
+            Some(Cmd::Start {
+                tap,
+                options,
+                preview,
+            }) => session = Some(Session::new(tap, options, preview)),
+            Some(Cmd::Cancel) => session = None,
+            Some(Cmd::Shutdown) => return,
+            Some(Cmd::Finish(recording)) => {
+                let s = session
+                    .take()
+                    .unwrap_or_else(|| Session::detached(recording.sample_rate));
+                let Some(t) = transcriber.as_mut() else {
+                    notify(EngineEvent::Error("Le modèle n'est pas chargé".into()));
+                    continue;
+                };
+                let started = Instant::now();
+                match s.finish(t, recording) {
+                    Ok(text) => {
+                        let millis = started.elapsed().as_millis();
+                        tracing::info!("Texte final en {millis} ms : {text:?}");
+                        notify(EngineEvent::Transcribed { text, millis });
+                    }
+                    Err(e) => notify(EngineEvent::Error(format!("{e:#}"))),
+                }
+            }
+            Some(Cmd::Reload(m)) => {
+                session = None;
+                drop(transcriber.take()); // libère la mémoire avant de charger l'autre
+                transcriber = load_or_report(m, &notify);
+            }
+        }
+    }
+}
+
+fn load_or_report(model: WhisperModel, notify: &impl Fn(EngineEvent)) -> Option<Transcriber> {
+    match load(model, notify) {
+        Ok(t) => {
+            notify(EngineEvent::Ready);
+            Some(t)
+        }
+        Err(e) => {
+            tracing::error!("Chargement du modèle : {e:#}");
+            notify(EngineEvent::Error(format!("{e:#}")));
+            None
+        }
     }
 }
 
@@ -102,6 +218,174 @@ fn load(model: WhisperModel, notify: &impl Fn(EngineEvent)) -> Result<Transcribe
     let t = Instant::now();
     let mut transcriber = Transcriber::new(&paths[0], &paths[1])?;
     transcriber.warm_up()?;
-    tracing::info!("Modèle prêt en {:.1} s", t.elapsed().as_secs_f32());
+    tracing::info!(
+        "Modèle {} prêt en {:.1} s",
+        model.id(),
+        t.elapsed().as_secs_f32()
+    );
     Ok(transcriber)
+}
+
+/// Une dictée en cours.
+struct Session {
+    tap: Option<AudioTap>,
+    sample_rate: u32,
+    options: Options,
+    preview: bool,
+    /// Copie locale de l'audio (fréquence d'origine).
+    native: Vec<f32>,
+    /// Position (fréquence d'origine) jusqu'où l'audio est déjà transcrit.
+    committed_at: usize,
+    committed: String,
+    tentative: String,
+}
+
+impl Session {
+    fn new(tap: AudioTap, options: Options, preview: bool) -> Self {
+        Self {
+            sample_rate: tap.sample_rate,
+            tap: Some(tap),
+            options,
+            preview,
+            native: Vec::new(),
+            committed_at: 0,
+            committed: String::new(),
+            tentative: String::new(),
+        }
+    }
+
+    /// Session sans suivi en direct (ex. démarrée avant le chargement du modèle).
+    fn detached(sample_rate: u32) -> Self {
+        Self {
+            tap: None,
+            sample_rate,
+            options: Options::default(),
+            preview: false,
+            native: Vec::new(),
+            committed_at: 0,
+            committed: String::new(),
+            tentative: String::new(),
+        }
+    }
+
+    fn pending_16k(&self) -> Result<Vec<f32>> {
+        audio::resample(
+            &self.native[self.committed_at..],
+            self.sample_rate,
+            WHISPER_SAMPLE_RATE,
+        )
+    }
+
+    fn to_native(&self, secs: f32) -> usize {
+        (secs * self.sample_rate as f32) as usize
+    }
+
+    fn tick(&mut self, t: &mut Transcriber) -> Result<()> {
+        let Some(tap) = &self.tap else { return Ok(()) };
+        let new = tap.read_from(self.native.len());
+        self.native.extend_from_slice(&new);
+
+        let pending_secs = (self.native.len() - self.committed_at) as f32 / self.sample_rate as f32;
+        if pending_secs < 1.0 {
+            return Ok(());
+        }
+        let audio = self.pending_16k()?;
+        let segments = t.speech_segments(&audio)?;
+
+        let Some(&(_, last_end)) = segments.last() else {
+            self.tentative.clear();
+            // Long silence : on l'écarte pour ne pas le retraiter.
+            if pending_secs > MAX_CHUNK_SECS {
+                self.committed_at = self.native.len() - self.to_native(1.0);
+            }
+            return Ok(());
+        };
+
+        let silence_after = pending_secs - last_end;
+        // Fin de morceau : pause à la fin, pause interne (déjà reprise de parole),
+        // ou plus grand blanc si le morceau devient trop long.
+        let cut = if silence_after >= PAUSE_SECS {
+            Some(last_end + 0.3)
+        } else if let Some(gap_mid) = last_pause(&segments, PAUSE_SECS) {
+            Some(gap_mid)
+        } else if pending_secs > MAX_CHUNK_SECS {
+            Some(best_cut(&segments).unwrap_or(last_end))
+        } else {
+            None
+        };
+        if let Some(cut_secs) = cut {
+            let cut_secs = cut_secs.min(pending_secs);
+            let cut_16k = ((cut_secs * WHISPER_SAMPLE_RATE as f32) as usize).min(audio.len());
+            let chunk = t.transcribe_with(
+                &audio[..cut_16k],
+                &self.options,
+                Pass {
+                    previous: &self.committed,
+                    fast: false,
+                },
+            )?;
+            append(&mut self.committed, &postprocess::clean(&chunk.text, &[]));
+            self.committed_at =
+                (self.committed_at + self.to_native(cut_secs)).min(self.native.len());
+            self.tentative.clear();
+        } else if self.preview {
+            let draft = t.transcribe_with(
+                &audio,
+                &self.options,
+                Pass {
+                    previous: &self.committed,
+                    fast: true,
+                },
+            )?;
+            self.tentative = postprocess::clean(&draft.text, &[]);
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, t: &mut Transcriber, recording: Recording) -> Result<String> {
+        self.native = recording.samples;
+        self.committed_at = self.committed_at.min(self.native.len());
+        if self.native.len() > self.committed_at {
+            let audio = self.pending_16k()?;
+            let tail = t.transcribe_with(
+                &audio,
+                &self.options,
+                Pass {
+                    previous: &self.committed,
+                    fast: false,
+                },
+            )?;
+            append(&mut self.committed, &postprocess::clean(&tail.text, &[]));
+        }
+        Ok(postprocess::clean(&self.committed, &[]))
+    }
+}
+
+/// Milieu de la dernière pause interne d'au moins `min` secondes.
+fn last_pause(segments: &[(f32, f32)], min: f32) -> Option<f32> {
+    segments
+        .windows(2)
+        .rev()
+        .find(|w| w[1].0 - w[0].1 >= min)
+        .map(|w| (w[0].1 + w[1].0) / 2.0)
+}
+
+/// Milieu du plus long blanc entre deux zones de parole (fin du morceau trop long).
+fn best_cut(segments: &[(f32, f32)]) -> Option<f32> {
+    segments
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].1, (w[0].1 + w[1].0) / 2.0))
+        .filter(|(gap, _)| *gap > 0.15)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, mid)| mid)
+}
+
+fn append(acc: &mut String, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if !acc.is_empty() {
+        acc.push(' ');
+    }
+    acc.push_str(text);
 }

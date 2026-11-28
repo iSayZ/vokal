@@ -39,18 +39,29 @@ fn mic_sdf(x: f32, y: f32) -> f32 {
     body.min(ring).min(tips).min(stem).min(base)
 }
 
-fn render(sdf: impl Fn(f32, f32) -> f32) -> Icon {
+fn render(sdf: impl Fn(f32, f32) -> f32, rgb: [u8; 3], alpha: f32) -> Icon {
     let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
     for y in 0..SIZE {
         for x in 0..SIZE {
             let d = sdf(x as f32 + 0.5, y as f32 + 0.5);
-            let a = (0.5 - d).clamp(0.0, 1.0); // anticrénelage sur 1 px
-            rgba.extend_from_slice(&[0, 0, 0, (a * 255.0) as u8]);
+            let a = (0.5 - d).clamp(0.0, 1.0) * alpha; // anticrénelage sur 1 px
+            rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], (a * 255.0) as u8]);
         }
     }
     Icon::from_rgba(rgba, SIZE, SIZE).expect("icône valide")
 }
 
+/// Au repos : icône « template » (noir, adaptée au thème par macOS).
 pub fn idle() -> Icon {
-    render(mic_sdf)
+    render(mic_sdf, [0, 0, 0], 1.0)
+}
+
+/// Enregistrement : micro rouge (non template).
+pub fn recording() -> Icon {
+    render(mic_sdf, [255, 59, 48], 1.0)
+}
+
+/// Transcription / chargement : micro estompé (template).
+pub fn busy() -> Icon {
+    render(mic_sdf, [0, 0, 0], 0.4)
 }
