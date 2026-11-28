@@ -1,32 +1,84 @@
-# Vokal
+<p align="center"><img src="assets/logo/vokal-logo.png" width="128" alt="Logo Vokal"></p>
 
-Dictée vocale **locale, gratuite et privée** pour macOS (Apple Silicon), écrite en Rust.
+<h1 align="center">Vokal</h1>
+<p align="center">Dictée vocale <b>locale, gratuite et privée</b> pour macOS (Apple Silicon), écrite en Rust.</p>
 
-Maintiens **⌥ droite**, parle, relâche : le texte est transcrit sur ta machine (Whisper large-v3-turbo, accéléré par Metal) puis collé là où se trouve ton curseur.
+Maintiens **⌥ droite**, parle, relâche : ta voix est transcrite sur ton Mac par Whisper (large-v3-turbo, accéléré par Metal) et le texte est collé là où se trouve ton curseur, dans n'importe quelle app.
 
-- 🔒 Rien n'est envoyé sur Internet. Pas de compte, pas d'API.
-- 🇫🇷 Optimisé pour le français, avec d'autres langues disponibles.
-- 📖 Dictionnaire perso pour les noms propres et le jargon.
+- 🔒 **Privé** — rien n'est envoyé sur Internet. Pas de compte, pas d'API, pas de télémétrie.
+- ⚡ **Rapide** — le texte arrive environ 1 s après la fin de la dictée, même après plusieurs minutes de parole.
+- 👀 **Aperçu en direct** — une fenêtre flottante montre ce que tu dis pendant que tu parles.
+- 📖 **Dictionnaire perso** — noms propres, jargon et corrections automatiques.
+- 🇫🇷 Optimisé pour le français ; anglais, espagnol, allemand, italien ou détection automatique.
 
-> 🚧 En cours de développement : voir [docs/PLAN.md](docs/PLAN.md).
+## Utilisation
 
-## Compiler et lancer
+| Geste | Effet |
+|---|---|
+| Maintenir **⌥ droite** | Dictée tant que la touche est enfoncée, puis collage |
+| Appui court sur **⌥ droite** | Démarre la dictée ; un nouvel appui court l'arrête |
+| **Échap** pendant la dictée | Annule |
+| **⌥ droite + touche** (é, {, …) | Reste un raccourci clavier normal, pas de dictée |
+
+Les réglages s'ouvrent depuis l'icône de la barre des menus › **Réglages…**, ou en relançant Vokal alors qu'il tourne déjà.
+
+## Installation
+
+1. Ouvre `Vokal-1.0.0.dmg` et glisse **Vokal** dans **Applications**.
+2. Lance Vokal. Au premier lancement :
+   - autorise le **micro** et l'**accessibilité** (Réglages Système › Confidentialité et sécurité) ;
+   - le modèle de transcription (≈ 550 Mo) se télécharge une seule fois.
+3. Quand le menu de l'icône affiche « Prêt », maintiens ⌥ droite et parle.
+
+> **Sur un autre Mac** : Vokal est signé avec un certificat personnel, pas par Apple. La première fois, fais **clic droit › Ouvrir** sur l'app (ou Réglages Système › Confidentialité et sécurité › « Ouvrir quand même »).
+
+Prérequis : Mac Apple Silicon (M1 ou plus récent), macOS 13 ou plus, ~2 Go de mémoire libre.
+
+## Fichiers
+
+| Emplacement | Contenu |
+|---|---|
+| `~/Library/Application Support/Vokal/config.toml` | Réglages |
+| `~/Library/Application Support/Vokal/dictionary.toml` | Dictionnaire (modifiable à la main, rechargé automatiquement) |
+| `~/Library/Application Support/Vokal/models/` | Modèles Whisper et détecteur de voix |
+| `~/Library/Logs/Vokal/vokal.log` | Journal |
+
+## Développement
 
 Prérequis : Xcode, [Homebrew](https://brew.sh), puis `brew install rustup cmake && rustup default stable`.
 
 ```bash
-./packaging/setup-signing.sh      # une seule fois : certificat « Vokal Dev »
-./packaging/build-app.sh          # → dist/Vokal.app
+./packaging/setup-signing.sh        # une seule fois : certificat « Vokal Dev »
+./packaging/build-app.sh            # → dist/Vokal.app
 ./packaging/build-app.sh --install  # → /Applications/Vokal.app
+./packaging/build-dmg.sh            # → dist/Vokal-<version>.dmg
+cargo test                          # tests
 ```
 
-La signature avec un certificat fixe permet à macOS de garder les autorisations (micro, accessibilité) d'un build à l'autre.
+La signature avec un certificat fixe permet à macOS de conserver les autorisations (micro, accessibilité) d'un build à l'autre.
 
-## Tester le moteur en ligne de commande
+### Tester le moteur sans l'interface
 
 ```bash
-cargo run --release --bin vokal-cli -- 5                 # parle 5 s, affiche le texte
-cargo run --release --bin vokal-cli -- 8 --vocab "Relansy,Supabase"
-cargo run --release --bin vokal-cli -- --file audio.wav  # transcrit un fichier
+cargo run --release --bin vokal-cli -- 8                       # parle 8 s
+cargo run --release --bin vokal-cli -- 8 --vocab "Relansy"     # avec vocabulaire
+cargo run --release --bin vokal-cli -- --file audio.wav        # transcrit un fichier
+cargo run --release --bin vokal-cli -- --file audio.wav --live # rejoue en temps réel (aperçu + découpage)
 ```
-Le premier lancement télécharge le modèle (≈ 550 Mo) dans `~/Library/Application Support/Vokal/models/`.
+
+### Architecture
+
+| Module | Rôle |
+|---|---|
+| `hotkey.rs` | Écoute globale du clavier (CGEventTap) : ⌥ droite, Échap, combinaisons |
+| `app.rs` | Machine à états : maintenir / basculer → enregistrement → transcription → collage |
+| `audio.rs` | Capture micro (cpal), rééchantillonnage 16 kHz |
+| `engine.rs` | Thread de transcription : découpage aux pauses, aperçu, texte final |
+| `transcriber.rs` | whisper.cpp + détecteur de voix Silero |
+| `postprocess.rs` | Anti-hallucinations, remplacements du dictionnaire |
+| `paste.rs` | Presse-papiers + ⌘V, restauration du presse-papiers d'origine |
+| `overlay.rs` | Fenêtre flottante (NSPanel non activant) |
+| `settings.rs` + `ui/settings.html` | Fenêtre de réglages (WebKit) |
+| `config.rs`, `dictionary.rs`, `models.rs`, `autostart.rs`, `permissions.rs` | Réglages, dictionnaire, modèles, démarrage, autorisations |
+
+Le logo se régénère avec `python3 assets/logo/generate.py` puis `./packaging/make-icon.sh assets/logo/b-onde-v-nuit.svg`.

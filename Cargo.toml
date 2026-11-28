@@ -1,10 +1,11 @@
 [package]
 name = "vokal"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+block2 = "0.6.2"
 core-foundation = "0.10.1"
 core-graphics = "0.25.0"
 cpal = "0.18.2"
@@ -13,6 +14,7 @@ hex = "0.4.3"
 hound = "3.5.1"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSAttributedString", "NSBox", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSGraphics", "NSLayoutConstraint", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSStringDrawing", "NSText", "NSTextField", "NSTextFieldCell", "NSView", "NSWindow"] }
+objc2-av-foundation = { version = "0.3.2", features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
 objc2-foundation = { version = "0.3.2", features = ["NSGeometry", "NSAttributedString", "NSString", "NSDictionary", "NSArray", "NSData", "NSValue"] }
 regex = "1.13.2"
 rubato = "5.1.0"

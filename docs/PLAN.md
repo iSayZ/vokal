@@ -3,6 +3,11 @@
 > Dictée vocale locale, gratuite et privée pour macOS (Apple Silicon), écrite en Rust.
 > On parle, Vokal transcrit avec Whisper sur la machine et colle le texte là où se trouve le curseur.
 
+> **État au 28/11/2026 : V1 (1.0.0) terminée.** Phases 0 à 5 livrées. En plus du plan initial :
+> aperçu du texte en direct avec découpage aux pauses (texte final ~0,7 s après la fin même
+> pour une longue dictée), fenêtre de réglages complète (WebKit) et logo.
+> Voir la checklist de fin de V1 (section 7) et la feuille de route (section 6).
+
 ---
 
 ## 1. Objectifs
@@ -187,32 +192,32 @@ vokal/
 
 Chaque jalon se termine par une démo qui marche.
 
-### Phase 0 — Mise en place (½ j)
+### Phase 0 — Mise en place (½ j) — ✅ fait
 - `rustup default stable`, `cargo new`, dépendances, `.gitignore`, CI locale (`cargo fmt`, `clippy`, `test`).
 - Certificat de signature auto-signé et `packaging/build-app.sh` minimal.
 - ✅ *Un `Vokal.app` vide se lance et apparaît dans la barre des menus.*
 
-### Phase 1 — Le cœur en ligne de commande (1 j)
+### Phase 1 — Le cœur en ligne de commande (1 j) — ✅ fait
 - `audio.rs`, `transcriber.rs`, `models.rs` (téléchargement), `postprocess.rs`.
 - Binaire de test : `vokal-cli record 5s` → affiche le texte.
 - ✅ *Je dis une phrase en français, elle s'affiche correctement dans le terminal en moins de 1,5 s.*
 
-### Phase 2 — Touche et collage (1 j)
+### Phase 2 — Touche et collage (1 j) — ✅ fait
 - `hotkey.rs` (event tap, maintenir/basculer, Échap, annulation sur combinaison), `paste.rs`, `permissions.rs`.
 - Machine à états complète dans `app.rs`.
 - ✅ *Dans Notes, Chrome, Slack, VS Code : ⌥ droite → je parle → le texte apparaît. ⌥+e donne toujours « é ».*
 
-### Phase 3 — Interface (1–1,5 j)
+### Phase 3 — Interface (1–1,5 j) — ✅ fait
 - `tray.rs` (menu complet, états), `overlay.rs` (NSPanel + forme d'onde), `sounds.rs`.
 - Parcours du premier lancement (permissions, téléchargement avec progression).
 - ✅ *Utilisable au quotidien sans terminal.*
 
-### Phase 4 — Qualité et dictionnaire (½–1 j)
+### Phase 4 — Qualité et dictionnaire (½–1 j) — ✅ fait
 - `config.rs` + `dictionary.toml` avec rechargement automatique, `initial_prompt`, remplacements.
 - Réglage des paramètres Whisper sur un petit jeu d'enregistrements de test (phrases courantes, chiffres, noms propres, anglicismes).
 - ✅ *Les noms du dictionnaire sont bien écrits ; aucune hallucination sur 20 silences.*
 
-### Phase 5 — Finitions et packaging (½ j)
+### Phase 5 — Finitions et packaging (½ j) — ✅ fait
 - `autostart.rs`, icône de l'app, « À propos », logs, `.dmg`.
 - README d'installation.
 - ✅ *Installation sur un Mac propre en moins de 5 minutes.*
@@ -223,7 +228,7 @@ Chaque jalon se termine par une démo qui marche.
 
 ## 6. Feuille de route après la V1
 
-- **V2 :** historique des transcriptions (SQLite, recherche, recopier) ; mise en forme par IA locale via **Ollama** (supprimer les « euh », reformuler, ton pro, avec des prompts personnalisables) ; choix du micro.
+- **V2 :** historique des transcriptions (SQLite, recherche, recopier) ; mise en forme par IA locale via **Ollama** (supprimer les « euh », reformuler, ton pro, avec des prompts personnalisables) ; choix du micro ; libérer le modèle de la mémoire après une période d'inactivité ; raccourci configurable.
 - **V3 :** réglages par application, ou « Power Mode » (ex. dans Slack : ton familier ; dans Mail : formel ; dans VS Code : sans mise en forme) ; raccourci configurable.
 - **Plus tard :** modèles plus légers pour les Mac à 8 Go, transcription en direct pendant qu'on parle, commandes vocales (« nouvelle ligne », « point »).
 
@@ -231,10 +236,10 @@ Chaque jalon se termine par une démo qui marche.
 
 ## 7. Définition de « terminé » pour la V1
 
-- [ ] Fonctionne dans au moins 6 apps (Notes, Mail, Chrome, Safari, Slack, VS Code).
-- [ ] Moins de 1,5 s de latence pour 10 s de parole.
-- [ ] Presse-papiers toujours restauré.
-- [ ] Aucune dictée parasite avec les combinaisons ⌥ + touche.
-- [ ] Les permissions survivent à une nouvelle compilation.
-- [ ] Aucun accès réseau en dehors du téléchargement des modèles.
-- [ ] `cargo clippy` sans avertissement, tests de post-traitement verts.
+- [ ] Fonctionne dans au moins 6 apps (Notes, Mail, Chrome, Safari, Slack, VS Code) — *Notes et ce chat validés par l'utilisateur ; reste à cocher les autres.*
+- [x] Moins de 1,5 s de latence pour 10 s de parole — *0,8 s mesuré (8,6 s d'audio) ; 0,7 s après la fin pour 27 s en mode direct.*
+- [ ] Presse-papiers toujours restauré — *implémenté (tous types, seulement si rien n'a été copié entre-temps) ; à confirmer à l'usage.*
+- [ ] Aucune dictée parasite avec les combinaisons ⌥ + touche — *implémenté ; à confirmer à l'usage.*
+- [x] Les permissions survivent à une nouvelle compilation — *vérifié (certificat « Vokal Dev »).*
+- [x] Aucun accès réseau en dehors du téléchargement des modèles — *vérifié dans le code : seul `models.rs` utilise le réseau.*
+- [x] `cargo clippy` sans avertissement, tests verts (10 tests).

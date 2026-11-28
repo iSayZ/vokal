@@ -246,7 +246,8 @@
         <button class="btn" data-open="accessibility">Ouvrir…</button>
       </div>
       <div class="row">
-        <div class="label">Micro<small>Demandé à la première dictée.</small></div>
+        <div class="label">Micro<small>Pour entendre ta voix (rien n'est enregistré ni envoyé).</small></div>
+        <span class="status" id="mic-status"></span>
         <button class="btn" data-open="microphone">Ouvrir…</button>
       </div>
     </div>
@@ -405,9 +406,10 @@ window.vokal = {
     $("#version").textContent = "Version " + s.version;
   },
   permissions(p) {
-    const ok = p.accessibility;
-    $("#acc-status").innerHTML = `<span class="dot ${ok ? "" : "bad"}"></span>${ok ? "Autorisé" : "À autoriser"}`;
-    $("#perm-badge").hidden = ok;
+    const status = (ok) => `<span class="dot ${ok ? "" : "bad"}"></span>${ok ? "Autorisé" : "À autoriser"}`;
+    $("#acc-status").innerHTML = status(p.accessibility);
+    $("#mic-status").innerHTML = status(p.microphone);
+    $("#perm-badge").hidden = p.accessibility && p.microphone;
   },
   config(c) {
     state.config = c;

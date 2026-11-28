@@ -178,7 +178,10 @@ fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde
         "activations": ActivationMode::ALL.iter()
             .map(|m| json!({ "id": m.id(), "label": m.label() }))
             .collect::<Vec<_>>(),
-        "permissions": { "accessibility": accessibility },
+        "permissions": {
+            "accessibility": accessibility,
+            "microphone": permissions::microphone_status() == permissions::Microphone::Authorized,
+        },
     })
 }
 
@@ -231,6 +234,7 @@ fn main() -> Result<()> {
     init_logging();
     tracing::info!("Démarrage de Vokal v{}", env!("CARGO_PKG_VERSION"));
 
+    let first_launch = !Config::path().exists();
     let mut cfg = Config::load();
     // L'état réel du lancement au démarrage fait foi.
     cfg.launch_at_login = autostart::is_enabled();
@@ -380,7 +384,11 @@ fn main() -> Result<()> {
                 overlay = Some(Overlay::new(mtm, vokal::app::LEVEL_HISTORY));
                 // Demande l'autorisation (boîte de dialogue macOS) si elle manque.
                 permissions::accessibility_granted(true);
-                if std::env::args().any(|a| a == "--settings") {
+                permissions::request_microphone();
+                if first_launch {
+                    cfg.save();
+                }
+                if first_launch || std::env::args().any(|a| a == "--settings") {
                     open_settings(&mut settings, target, &send);
                 }
             }
@@ -481,7 +489,14 @@ fn main() -> Result<()> {
                     tracing::info!("Écoute de ⌥ droite active");
                     tap_running = true;
                     if let Some(s) = &settings {
-                        s.call("permissions", &json!({ "accessibility": true }));
+                        s.call(
+                            "permissions",
+                            &json!({
+                                "accessibility": true,
+                                "microphone": permissions::microphone_status()
+                                    == permissions::Microphone::Authorized,
+                            }),
+                        );
                     }
                 }
                 Err(e) => tracing::warn!("{e:#}"),

@@ -241,6 +241,10 @@ impl Controller {
             return;
         }
         self.last_error = None;
+        if crate::permissions::microphone_status() == crate::permissions::Microphone::Denied {
+            self.fail("Micro non autorisé — voir Réglages › Autorisations".into());
+            return;
+        }
         match Recorder::start() {
             Ok(recorder) => {
                 sounds::start();

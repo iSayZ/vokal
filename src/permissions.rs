@@ -34,3 +34,38 @@ pub fn open_microphone_settings() {
 fn open_url(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
+
+/// État de l'autorisation micro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Microphone {
+    NotDetermined,
+    Denied,
+    Authorized,
+}
+
+pub fn microphone_status() -> Microphone {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return Microphone::Authorized;
+    };
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+        AVAuthorizationStatus::Authorized => Microphone::Authorized,
+        AVAuthorizationStatus::NotDetermined => Microphone::NotDetermined,
+        _ => Microphone::Denied,
+    }
+}
+
+/// Affiche la demande d'accès au micro de macOS si elle n'a jamais été faite.
+pub fn request_microphone() {
+    use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
+    if microphone_status() != Microphone::NotDetermined {
+        return;
+    }
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return;
+    };
+    let handler = block2::RcBlock::new(|granted: objc2::runtime::Bool| {
+        tracing::info!("Accès au micro : {}", granted.as_bool());
+    });
+    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &handler) };
+}
