@@ -12,11 +12,12 @@ dirs = "7.0.0"
 hex = "0.4.3"
 hound = "3.5.1"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", features = ["NSAttributedString", "NSBox", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSGraphics", "NSLayoutConstraint", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSScreen", "NSSound", "NSStringDrawing", "NSText", "NSTextField", "NSTextFieldCell", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSAttributedString", "NSBox", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSGraphics", "NSLayoutConstraint", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSStringDrawing", "NSText", "NSTextField", "NSTextFieldCell", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", features = ["NSGeometry", "NSAttributedString", "NSString", "NSDictionary", "NSArray", "NSData", "NSValue"] }
 regex = "1.13.2"
 rubato = "5.1.0"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 sha2 = "0.11.2"
 tao = "0.38.0"
 toml = "1.2.3"
@@ -25,3 +26,4 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tray-icon = "0.27.0"
 ureq = "3.5.2"
 whisper-rs = { version = "0.16.0", features = ["metal"] }
+wry = "0.58.2"

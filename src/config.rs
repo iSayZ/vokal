@@ -31,6 +31,8 @@ pub struct Config {
     /// Aperçu du texte dans la fenêtre flottante pendant la dictée.
     pub live_preview: bool,
     pub sounds: bool,
+    /// Lancer Vokal à l'ouverture de session.
+    pub launch_at_login: bool,
 }
 
 impl Default for Config {
@@ -41,6 +43,7 @@ impl Default for Config {
             activation: "both".into(),
             live_preview: true,
             sounds: true,
+            launch_at_login: false,
         }
     }
 }

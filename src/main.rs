@@ -1,4 +1,5 @@
 mod icon;
+mod settings;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -6,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use objc2::MainThreadMarker;
-use tao::event::{Event, StartCause};
+use serde_json::json;
+use settings::{Message, SettingsWindow};
+use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{
@@ -15,12 +18,13 @@ use tray_icon::menu::{
 use tray_icon::{TrayIcon, TrayIconBuilder};
 use vokal::app::{ActivationMode, Controller, Status};
 use vokal::config::{self, Config};
+use vokal::dictionary::{self, Dictionary};
 use vokal::engine::{Engine, EngineEvent};
 use vokal::hotkey::{self, KeyEvent, TapShared};
 use vokal::models::WhisperModel;
 use vokal::overlay::{Overlay, View};
 use vokal::transcriber::Options;
-use vokal::{permissions, sounds};
+use vokal::{autostart, paths, permissions, sounds};
 
 /// Événements envoyés à la boucle principale depuis les autres threads.
 #[derive(Debug)]
@@ -28,6 +32,7 @@ enum AppEvent {
     Menu(MenuEvent),
     Key(KeyEvent),
     Engine(EngineEvent),
+    Settings(Message),
 }
 
 /// Intervalle de vérification de l'autorisation d'accessibilité.
@@ -45,8 +50,7 @@ enum Action {
     Activation(ActivationMode),
     TogglePreview,
     ToggleSounds,
-    OpenAccessibility,
-    OpenMicrophone,
+    OpenSettings,
     Quit,
 }
 
@@ -58,6 +62,25 @@ impl Radio {
         for (item, k) in &self.0 {
             item.set_checked(k == key);
         }
+    }
+}
+
+/// Éléments du menu de la barre des menus qui reflètent la config.
+struct MenuUi {
+    languages: Radio,
+    models: Radio,
+    activations: Radio,
+    preview: CheckMenuItem,
+    sounds: CheckMenuItem,
+}
+
+impl MenuUi {
+    fn sync(&self, cfg: &Config) {
+        self.languages.select(&cfg.language);
+        self.models.select(&cfg.model);
+        self.activations.select(&cfg.activation);
+        self.preview.set_checked(cfg.live_preview);
+        self.sounds.set_checked(cfg.sounds);
     }
 }
 
@@ -82,7 +105,6 @@ fn status_text(status: &Status) -> String {
         Status::Error(e) => format!("⚠ {e}"),
     }
 }
-
 /// Logs dans le terminal si lancé depuis un terminal, sinon dans
 /// `~/Library/Logs/Vokal/vokal.log`.
 fn init_logging() {
@@ -113,12 +135,109 @@ fn init_logging() {
     }
 }
 
+/// Applique une nouvelle config (menu ou réglages) et l'enregistre.
+fn apply_config(cfg: &mut Config, new: Config, controller: &mut Controller, ui: &MenuUi) {
+    if new.model != cfg.model {
+        controller.reload_model(new.whisper_model());
+    }
+    if new.launch_at_login != cfg.launch_at_login
+        && let Err(e) = autostart::set_enabled(new.launch_at_login)
+    {
+        tracing::error!("Lancement au démarrage : {e:#}");
+    }
+    controller.options.language = new.language_code();
+    controller.mode = new.activation_mode();
+    controller.live_preview = new.live_preview;
+    sounds::set_enabled(new.sounds);
+    *cfg = new;
+    cfg.save();
+    ui.sync(cfg);
+}
+
+fn apply_dictionary(dict: &Dictionary, controller: &mut Controller) {
+    controller.options.vocabulary = dict.vocabulary.clone();
+    controller.options.replacements = dict.pairs();
+}
+
+/// État complet envoyé à la page de réglages.
+fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde_json::Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "config": cfg,
+        "dictionary": dict,
+        "languages": config::LANGUAGES.iter()
+            .map(|(id, label)| json!({ "id": id, "label": label }))
+            .collect::<Vec<_>>(),
+        "models": WhisperModel::ALL.iter()
+            .map(|m| json!({
+                "id": m.id(),
+                "label": m.asset().label,
+                "installed": m.asset().is_installed(),
+            }))
+            .collect::<Vec<_>>(),
+        "activations": ActivationMode::ALL.iter()
+            .map(|m| json!({ "id": m.id(), "label": m.label() }))
+            .collect::<Vec<_>>(),
+        "permissions": { "accessibility": accessibility },
+    })
+}
+
+/// Menu principal de l'app (invisible, mais nécessaire pour ⌘C / ⌘V / ⌘A /
+/// ⌘W dans la fenêtre de réglages).
+fn install_app_menu() -> Result<Menu> {
+    let app = Submenu::new("Vokal", true);
+    app.append_items(&[
+        &PredefinedMenuItem::close_window(Some("Fermer la fenêtre")),
+        &PredefinedMenuItem::quit(Some("Quitter Vokal")),
+    ])?;
+    let edit = Submenu::new("Édition", true);
+    edit.append_items(&[
+        &PredefinedMenuItem::undo(None),
+        &PredefinedMenuItem::redo(None),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::cut(None),
+        &PredefinedMenuItem::copy(None),
+        &PredefinedMenuItem::paste(None),
+        &PredefinedMenuItem::select_all(None),
+    ])?;
+    let bar = Menu::new();
+    bar.append_items(&[&app, &edit])?;
+    bar.init_for_nsapp();
+    Ok(bar)
+}
+
+fn open_settings<T>(
+    settings: &mut Option<SettingsWindow>,
+    target: &tao::event_loop::EventLoopWindowTarget<T>,
+    send: &Arc<impl Fn(AppEvent) + Send + Sync + 'static>,
+) {
+    if let Some(s) = settings {
+        s.focus();
+        return;
+    }
+    let send = send.clone();
+    match SettingsWindow::open(target, move |m| send(AppEvent::Settings(m))) {
+        Ok(s) => *settings = Some(s),
+        Err(e) => tracing::error!("Fenêtre de réglages : {e:#}"),
+    }
+}
+
+fn reveal(path: std::path::PathBuf) {
+    let _ = std::fs::create_dir_all(&path);
+    let _ = std::process::Command::new("open").arg(path).spawn();
+}
+
 fn main() -> Result<()> {
     init_logging();
     tracing::info!("Démarrage de Vokal v{}", env!("CARGO_PKG_VERSION"));
 
     let mut cfg = Config::load();
+    // L'état réel du lancement au démarrage fait foi.
+    cfg.launch_at_login = autostart::is_enabled();
     sounds::set_enabled(cfg.sounds);
+    let mut dict = Dictionary::load();
+    let mut dict_watch = dictionary::Watcher::default();
+    dict_watch.mark();
 
     let mut event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
     // Pas d'icône dans le Dock : app de barre des menus uniquement.
@@ -142,74 +261,65 @@ fn main() -> Result<()> {
         engine,
         Options {
             language: cfg.language_code(),
-            vocabulary: vec![],
+            ..Default::default()
         },
     );
     controller.mode = cfg.activation_mode();
     controller.live_preview = cfg.live_preview;
+    apply_dictionary(&dict, &mut controller);
 
-    // ── Menu ──
+    // ── Menu de la barre des menus ──
     let mut actions: HashMap<MenuId, Action> = HashMap::new();
     let mut check = |label: &str, checked: bool, action: Action| {
         let item = CheckMenuItem::new(label, true, checked, None);
         actions.insert(item.id().clone(), action);
         item
     };
-
-    let languages = Radio(
-        config::LANGUAGES
-            .iter()
-            .map(|(code, label)| {
-                (
-                    check(
-                        label,
-                        cfg.language == *code,
-                        Action::Language(code.to_string()),
-                    ),
-                    code.to_string(),
-                )
-            })
-            .collect(),
-    );
-    let models = Radio(
-        WhisperModel::ALL
-            .iter()
-            .map(|m| {
-                (
-                    check(m.asset().label, cfg.model == m.id(), Action::Model(*m)),
-                    m.id().to_string(),
-                )
-            })
-            .collect(),
-    );
-    let activations = Radio(
-        ActivationMode::ALL
-            .iter()
-            .map(|m| {
-                (
-                    check(m.label(), cfg.activation == m.id(), Action::Activation(*m)),
-                    m.id().to_string(),
-                )
-            })
-            .collect(),
-    );
-    let preview_item = check(
-        "Aperçu du texte en direct",
-        cfg.live_preview,
-        Action::TogglePreview,
-    );
-    let sounds_item = check("Sons", cfg.sounds, Action::ToggleSounds);
+    let ui = MenuUi {
+        languages: Radio(
+            config::LANGUAGES
+                .iter()
+                .map(|(code, label)| {
+                    let a = Action::Language(code.to_string());
+                    (check(label, cfg.language == *code, a), code.to_string())
+                })
+                .collect(),
+        ),
+        models: Radio(
+            WhisperModel::ALL
+                .iter()
+                .map(|m| {
+                    let a = Action::Model(*m);
+                    (
+                        check(m.asset().label, cfg.model == m.id(), a),
+                        m.id().into(),
+                    )
+                })
+                .collect(),
+        ),
+        activations: Radio(
+            ActivationMode::ALL
+                .iter()
+                .map(|m| {
+                    let a = Action::Activation(*m);
+                    (check(m.label(), cfg.activation == m.id(), a), m.id().into())
+                })
+                .collect(),
+        ),
+        preview: check(
+            "Aperçu du texte en direct",
+            cfg.live_preview,
+            Action::TogglePreview,
+        ),
+        sounds: check("Sons", cfg.sounds, Action::ToggleSounds),
+    };
 
     let mut item = |label: &str, action: Action| {
         let item = MenuItem::new(label, true, None);
         actions.insert(item.id().clone(), action);
         item
     };
-    let accessibility_item = item(
-        "Ouvrir les réglages d'accessibilité…",
-        Action::OpenAccessibility,
-    );
-    let mic_item = item("Ouvrir les réglages du micro…", Action::OpenMicrophone);
+    let settings_item = item("Réglages…", Action::OpenSettings);
     let quit_item = item("Quitter Vokal", Action::Quit);
 
     let submenu = |title: &str, radio: &Radio| -> Result<Submenu> {
@@ -224,26 +334,27 @@ fn main() -> Result<()> {
     menu.append_items(&[
         &status_item,
         &PredefinedMenuItem::separator(),
-        &submenu("Langue", &languages)?,
-        &submenu("Modèle", &models)?,
-        &submenu("Activation (⌥ droite)", &activations)?,
-        &preview_item,
-        &sounds_item,
+        &submenu("Langue", &ui.languages)?,
+        &submenu("Modèle", &ui.models)?,
+        &submenu("Activation (⌥ droite)", &ui.activations)?,
+        &ui.preview,
+        &ui.sounds,
         &PredefinedMenuItem::separator(),
-        &accessibility_item,
-        &mic_item,
+        &settings_item,
         &PredefinedMenuItem::separator(),
         &MenuItem::new(format!("Vokal {}", env!("CARGO_PKG_VERSION")), false, None),
         &quit_item,
     ])?;
 
+    let mut app_menu: Option<Menu> = None;
     let mut tray: Option<TrayIcon> = None;
     let mut overlay: Option<Overlay> = None;
+    let mut settings: Option<SettingsWindow> = None;
     let mut tap_running = false;
     let mut last_status = Status::Starting;
     let mut message: Option<(String, Instant)> = None;
 
-    event_loop.run(move |event, _, control_flow| {
+    event_loop.run(move |event, target, control_flow| {
         let frame_end = matches!(event, Event::MainEventsCleared);
         match event {
             // L'icône doit être créée une fois la boucle AppKit démarrée.
@@ -261,54 +372,98 @@ fn main() -> Result<()> {
                         return;
                     }
                 }
+                match install_app_menu() {
+                    Ok(m) => app_menu = Some(m),
+                    Err(e) => tracing::warn!("Menu de l'app : {e}"),
+                }
                 let mtm = MainThreadMarker::new().expect("thread principal");
                 overlay = Some(Overlay::new(mtm, vokal::app::LEVEL_HISTORY));
                 // Demande l'autorisation (boîte de dialogue macOS) si elle manque.
                 permissions::accessibility_granted(true);
+                if std::env::args().any(|a| a == "--settings") {
+                    open_settings(&mut settings, target, &send);
+                }
             }
+            // Vokal relancé alors qu'il tourne déjà (Finder, Spotlight) : réglages.
+            Event::Reopen { .. } => open_settings(&mut settings, target, &send),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => controller.sample_level(),
-            Event::UserEvent(AppEvent::Key(k)) => controller.on_key(k),
+            Event::UserEvent(AppEvent::Key(k)) => {
+                // Dictionnaire modifié à la main : relu avant chaque dictée.
+                if k == KeyEvent::TriggerDown && dict_watch.changed() {
+                    dict = Dictionary::load();
+                    apply_dictionary(&dict, &mut controller);
+                    tracing::info!("Dictionnaire rechargé");
+                    if let Some(s) = &settings {
+                        s.call("load", &settings_state(&cfg, &dict, tap_running));
+                    }
+                }
+                controller.on_key(k);
+            }
             Event::UserEvent(AppEvent::Engine(e)) => controller.on_engine(e),
             Event::UserEvent(AppEvent::Menu(e)) => {
                 let Some(action) = actions.get(&e.id).cloned() else {
                     return;
                 };
+                let mut new = cfg.clone();
                 match action {
-                    Action::Language(code) => {
-                        languages.select(&code);
-                        cfg.language = code;
-                        controller.options.language = cfg.language_code();
+                    Action::Language(code) => new.language = code,
+                    Action::Model(m) => new.model = m.id().into(),
+                    Action::Activation(m) => new.activation = m.id().into(),
+                    Action::TogglePreview => new.live_preview = ui.preview.is_checked(),
+                    Action::ToggleSounds => new.sounds = ui.sounds.is_checked(),
+                    Action::OpenSettings => {
+                        open_settings(&mut settings, target, &send);
+                        return;
                     }
-                    Action::Model(m) => {
-                        models.select(m.id());
-                        if cfg.model != m.id() {
-                            cfg.model = m.id().into();
-                            controller.reload_model(m);
-                        }
-                    }
-                    Action::Activation(m) => {
-                        activations.select(m.id());
-                        cfg.activation = m.id().into();
-                        controller.mode = m;
-                    }
-                    Action::TogglePreview => {
-                        cfg.live_preview = preview_item.is_checked();
-                        controller.live_preview = cfg.live_preview;
-                    }
-                    Action::ToggleSounds => {
-                        cfg.sounds = sounds_item.is_checked();
-                        sounds::set_enabled(cfg.sounds);
-                    }
-                    Action::OpenAccessibility => permissions::open_accessibility_settings(),
-                    Action::OpenMicrophone => permissions::open_microphone_settings(),
                     Action::Quit => {
                         controller.shutdown();
+                        settings.take();
                         tray.take();
+                        app_menu.take();
                         *control_flow = ControlFlow::Exit;
                         return;
                     }
                 }
-                cfg.save();
+                apply_config(&mut cfg, new, &mut controller, &ui);
+                if let Some(s) = &settings {
+                    s.call("config", &json!(cfg));
+                }
+            }
+            Event::UserEvent(AppEvent::Settings(m)) => match m {
+                Message::Ready => {
+                    if let Some(s) = &settings {
+                        s.call("load", &settings_state(&cfg, &dict, tap_running));
+                    }
+                }
+                Message::Config { config: new } => {
+                    apply_config(&mut cfg, new, &mut controller, &ui);
+                }
+                Message::Dictionary { dictionary: new } => {
+                    dict = new.normalized();
+                    dict.save();
+                    dict_watch.mark();
+                    apply_dictionary(&dict, &mut controller);
+                }
+                Message::Open { what } => match what.as_str() {
+                    "accessibility" => permissions::open_accessibility_settings(),
+                    "microphone" => permissions::open_microphone_settings(),
+                    "data" => reveal(paths::data_dir()),
+                    "logs" => reveal(
+                        dirs::home_dir()
+                            .unwrap_or_default()
+                            .join("Library/Logs/Vokal"),
+                    ),
+                    _ => {}
+                },
+            },
+            Event::WindowEvent {
+                window_id,
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if settings.as_ref().is_some_and(|s| s.id() == window_id) {
+                    settings = None;
+                }
             }
             // Mise à jour de l'interface une fois par tour de boucle.
             Event::MainEventsCleared => {}
@@ -325,6 +480,9 @@ fn main() -> Result<()> {
                 Ok(()) => {
                     tracing::info!("Écoute de ⌥ droite active");
                     tap_running = true;
+                    if let Some(s) = &settings {
+                        s.call("permissions", &json!({ "accessibility": true }));
+                    }
                 }
                 Err(e) => tracing::warn!("{e:#}"),
             }

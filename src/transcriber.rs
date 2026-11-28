@@ -17,6 +17,8 @@ pub struct Options {
     pub language: Option<String>,
     /// Termes du dictionnaire, donnés à Whisper comme contexte.
     pub vocabulary: Vec<String>,
+    /// Remplacements (de, vers) appliqués au texte final.
+    pub replacements: Vec<(String, String)>,
 }
 
 /// Réglages propres à un appel.

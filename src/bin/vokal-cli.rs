@@ -133,6 +133,7 @@ fn main() -> Result<()> {
     let opts = Options {
         language: args.language.clone(),
         vocabulary: args.vocabulary.clone(),
+        ..Default::default()
     };
 
     for i in 0..args.repeat {
@@ -244,6 +245,7 @@ fn simulate_live(path: &str, args: &Args) -> Result<()> {
     let opts = Options {
         language: args.language.clone(),
         vocabulary: args.vocabulary.clone(),
+        ..Default::default()
     };
     engine.start(
         AudioTap::from_buffer(buffer.clone(), recording.sample_rate),

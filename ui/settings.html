@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Réglages de Vokal</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --panel: #ffffff; --sidebar: #ececf0; --text: #1d1d1f; --muted: #6e6e73;
+    --line: rgba(0,0,0,.09); --input: #ffffff; --hover: rgba(0,0,0,.05);
+    --accent: #6d5cf6; --accent-2: #22c4e6; --danger: #e5484d; --ok: #30a46c;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --panel: #232326; --sidebar: #19191b; --text: #f2f2f7; --muted: #98989f;
+      --line: rgba(255,255,255,.08); --input: #2c2c30; --hover: rgba(255,255,255,.06);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    color: var(--text); background: var(--bg); display: flex; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+  }
+  input, textarea { -webkit-user-select: text; user-select: text; font: inherit; color: inherit; }
+
+  /* ── Barre latérale ── */
+  nav {
+    width: 200px; flex: none; background: var(--sidebar); border-right: 1px solid var(--line);
+    padding: 22px 12px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; }
+  .brand svg { width: 34px; height: 34px; flex: none; }
+  .brand b { font-size: 15px; letter-spacing: .2px; }
+  .brand small { display: block; color: var(--muted); font-size: 11px; }
+  nav button {
+    all: unset; display: flex; align-items: center; gap: 9px; padding: 7px 10px;
+    border-radius: 7px; cursor: default; color: var(--text);
+  }
+  nav button:hover { background: var(--hover); }
+  nav button.active { background: var(--accent); color: #fff; }
+  nav button .ico { width: 18px; text-align: center; opacity: .9; }
+  nav .spacer { flex: 1; }
+  .badge { margin-left: auto; background: var(--danger); color: #fff; border-radius: 9px;
+    font-size: 10px; padding: 0 6px; line-height: 16px; }
+
+  /* ── Contenu ── */
+  main { flex: 1; overflow-y: auto; padding: 28px 34px 40px; }
+  section { display: none; max-width: 620px; }
+  section.active { display: block; }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+    font-weight: 600; margin: 26px 0 8px 2px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; min-height: 48px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .label { flex: 1; }
+  .row .label small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+
+  select {
+    font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line);
+    border-radius: 7px; padding: 5px 28px 5px 10px; min-width: 210px; -webkit-appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
+    background-size: 5px 5px; background-repeat: no-repeat;
+  }
+
+  /* Interrupteur */
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: rgba(120,120,128,.32); border-radius: 22px;
+    transition: background .2s; }
+  .switch span::before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px;
+    background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::before { transform: translateX(16px); }
+
+  .key { display: inline-block; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+    padding: 0 6px; font-size: 12px; background: var(--input); }
+
+  /* Vocabulaire : étiquettes */
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; min-height: 52px; cursor: text; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 14px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+  .tag button { all: unset; width: 18px; height: 18px; border-radius: 50%; text-align: center; line-height: 17px;
+    color: var(--muted); }
+  .tag button:hover { background: var(--hover); color: var(--danger); }
+  .tags input { flex: 1; min-width: 160px; border: none; outline: none; background: transparent; padding: 3px 4px; }
+
+  /* Remplacements */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 10px 12px 6px; }
+  td { padding: 4px 6px; }
+  td:first-child { padding-left: 12px; }
+  td.arrow { width: 24px; color: var(--muted); text-align: center; padding: 0; }
+  td.del { width: 34px; }
+  tr.rule input { width: 100%; border: 1px solid transparent; background: transparent; border-radius: 6px;
+    padding: 6px 8px; outline: none; }
+  tr.rule input:hover { border-color: var(--line); }
+  tr.rule input:focus { border-color: var(--accent); background: var(--input); }
+  .icon-btn { all: unset; width: 26px; height: 26px; border-radius: 6px; text-align: center; line-height: 26px;
+    color: var(--muted); }
+  .icon-btn:hover { background: var(--hover); color: var(--danger); }
+  .add { all: unset; display: block; padding: 10px 14px; color: var(--accent); border-top: 1px solid var(--line); }
+  .add:hover { background: var(--hover); }
+  .empty { color: var(--muted); padding: 14px 16px; }
+
+  .btn { all: unset; padding: 5px 12px; border-radius: 7px; background: var(--input); border: 1px solid var(--line);
+    white-space: nowrap; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+
+  .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.bad { background: var(--danger); }
+
+  .hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+  .about { text-align: center; padding-top: 30px; }
+  .about svg { width: 108px; height: 108px; }
+  .about h1 { margin-top: 14px; font-size: 26px; }
+
+  #toast { position: fixed; right: 18px; bottom: 16px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 12px; color: var(--muted); font-size: 12px; opacity: 0;
+    transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <radialGradient id="lbg" cx="50%" cy="30%" r="85%">
+      <stop offset="0" stop-color="#2A2470"/><stop offset=".6" stop-color="#14123A"/><stop offset="1" stop-color="#08080F"/>
+    </radialGradient>
+    <linearGradient id="lneon" gradientUnits="userSpaceOnUse" x1="260" x2="764">
+      <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <symbol id="logo" viewBox="100 100 824 824">
+      <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#lbg)"/>
+      <g fill="url(#lneon)">
+        <rect x="262" y="262" width="40" height="120" rx="20"/><rect x="319.5" y="319" width="40" height="190" rx="20"/>
+        <rect x="377" y="431" width="40" height="150" rx="20"/><rect x="434.5" y="483" width="40" height="230" rx="20"/>
+        <rect x="492" y="610" width="40" height="160" rx="20"/><rect x="549.5" y="483" width="40" height="230" rx="20"/>
+        <rect x="607" y="431" width="40" height="150" rx="20"/><rect x="664.5" y="319" width="40" height="190" rx="20"/>
+        <rect x="722" y="262" width="40" height="120" rx="20"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<nav>
+  <div class="brand">
+    <svg><use href="#logo"/></svg>
+    <div><b>Vokal</b><small>Dictée locale</small></div>
+  </div>
+  <button data-tab="general" class="active"><span class="ico">⚙︎</span>Général</button>
+  <button data-tab="dictionary"><span class="ico">📖</span>Dictionnaire</button>
+  <button data-tab="permissions"><span class="ico">🔒</span>Autorisations<span class="badge" id="perm-badge" hidden>!</span></button>
+  <div class="spacer"></div>
+  <button data-tab="about"><span class="ico">ⓘ</span>À propos</button>
+</nav>
+
+<main>
+  <!-- ── Général ── -->
+  <section id="general" class="active">
+    <h1>Général</h1>
+    <p class="lead">Maintiens <span class="key">⌥ droite</span> pour dicter, ou appuie brièvement pour démarrer / arrêter.</p>
+
+    <h2>Transcription</h2>
+    <div class="card">
+      <div class="row">
+        <div class="label">Langue<small>La langue dans laquelle tu dictes.</small></div>
+        <select id="language"></select>
+      </div>
+      <div class="row">
+        <div class="label">Modèle<small id="model-hint">Le modèle compressé est plus léger, le complet un peu plus précis.</small></div>
+        <select id="model"></select>
+      </div>
+    </div>
+
+    <h2>Raccourci</h2>
+    <div class="card">
+      <div class="row">
+        <div class="label">Activation avec <span class="key">⌥ droite</span><small>Échap annule toujours l'enregistrement en cours.</small></div>
+        <select id="activation"></select>
+      </div>
+    </div>
+
+    <h2>Affichage et sons</h2>
+    <div class="card">
+      <div class="row">
+        <div class="label">Aperçu du texte en direct<small>Affiche ce que tu dis dans la fenêtre flottante pendant la dictée.</small></div>
+        <label class="switch"><input type="checkbox" id="live_preview"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="label">Sons<small>Petit son au début et à la fin de la dictée.</small></div>
+        <label class="switch"><input type="checkbox" id="sounds"><span></span></label>
+      </div>
+    </div>
+
+    <h2>Système</h2>
+    <div class="card">
+      <div class="row">
+        <div class="label">Lancer Vokal au démarrage<small>Vokal s'ouvre automatiquement avec ta session.</small></div>
+        <label class="switch"><input type="checkbox" id="launch_at_login"><span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Dictionnaire ── -->
+  <section id="dictionary">
+    <h1>Dictionnaire</h1>
+    <p class="lead">Aide Vokal à écrire tes noms propres et ton jargon, et corrige automatiquement certains mots.</p>
+
+    <h2>Vocabulaire</h2>
+    <div class="card tags" id="tags" title="Tape un mot puis Entrée">
+      <input id="tag-input" placeholder="Ajouter un mot… (Entrée)">
+    </div>
+    <p class="hint">Noms de personnes, de clients, de produits, termes techniques : « Relansy », « Supabase », « Kubernetes »…</p>
+
+    <h2>Remplacements</h2>
+    <div class="card">
+      <table>
+        <thead><tr><th>Quand Vokal écrit…</th><th></th><th>…remplacer par</th><th></th></tr></thead>
+        <tbody id="rules"></tbody>
+      </table>
+      <div class="empty" id="rules-empty">Aucun remplacement pour l'instant.</div>
+      <button class="add" id="add-rule">＋ Ajouter un remplacement</button>
+    </div>
+    <p class="hint">Sans tenir compte des majuscules, en mots entiers. Exemple : « point com » → « .com », « arobase » → « @ ».</p>
+  </section>
+
+  <!-- ── Autorisations ── -->
+  <section id="permissions">
+    <h1>Autorisations</h1>
+    <p class="lead">Vokal fonctionne entièrement sur ton Mac. Ces autorisations lui permettent d'écouter le micro et d'écrire là où se trouve ton curseur.</p>
+    <div class="card">
+      <div class="row">
+        <div class="label">Accessibilité<small>Pour détecter <span class="key">⌥ droite</span> et coller le texte.</small></div>
+        <span class="status" id="acc-status"></span>
+        <button class="btn" data-open="accessibility">Ouvrir…</button>
+      </div>
+      <div class="row">
+        <div class="label">Micro<small>Demandé à la première dictée.</small></div>
+        <button class="btn" data-open="microphone">Ouvrir…</button>
+      </div>
+    </div>
+
+    <h2>Fichiers</h2>
+    <div class="card">
+      <div class="row">
+        <div class="label">Données de Vokal<small>Réglages, dictionnaire et modèles.</small></div>
+        <button class="btn" data-open="data">Afficher dans le Finder</button>
+      </div>
+      <div class="row">
+        <div class="label">Journal<small>Utile en cas de problème.</small></div>
+        <button class="btn" data-open="logs">Afficher dans le Finder</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── À propos ── -->
+  <section id="about">
+    <div class="about">
+      <svg><use href="#logo"/></svg>
+      <h1>Vokal</h1>
+      <p class="lead" id="version"></p>
+      <p>Dictée vocale locale, gratuite et privée.<br>Transcription par Whisper, directement sur ton Mac : rien n'est envoyé sur Internet.</p>
+    </div>
+  </section>
+</main>
+
+<div id="toast">Enregistré ✓</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+let state = null;
+
+// Navigation
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button, section").forEach((e) => e.classList.remove("active"));
+  b.classList.add("active");
+  $("#" + b.dataset.tab).classList.add("active");
+}));
+document.querySelectorAll("[data-open]").forEach((b) =>
+  b.addEventListener("click", () => send({ type: "open", what: b.dataset.open })));
+
+let toastTimer;
+function saved() {
+  $("#toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 1200);
+}
+
+function fillSelect(el, items, value) {
+  el.innerHTML = "";
+  for (const it of items) {
+    const o = document.createElement("option");
+    o.value = it.id; o.textContent = it.label;
+    el.appendChild(o);
+  }
+  el.value = value;
+}
+
+// ── Général ──
+const cfgFields = ["language", "model", "activation", "live_preview", "sounds", "launch_at_login"];
+function sendConfig() {
+  const c = { ...state.config };
+  for (const f of cfgFields) {
+    const el = $("#" + f);
+    c[f] = el.type === "checkbox" ? el.checked : el.value;
+  }
+  state.config = c;
+  send({ type: "config", config: c });
+  saved();
+}
+cfgFields.forEach((f) => $("#" + f).addEventListener("change", sendConfig));
+
+// ── Dictionnaire ──
+let dictTimer;
+function sendDictionary(immediate) {
+  clearTimeout(dictTimer);
+  const go = () => { send({ type: "dictionary", dictionary: state.dictionary }); saved(); };
+  immediate ? go() : (dictTimer = setTimeout(go, 400));
+}
+
+function renderTags() {
+  const box = $("#tags"), input = $("#tag-input");
+  box.querySelectorAll(".tag").forEach((t) => t.remove());
+  state.dictionary.vocabulary.forEach((w, i) => {
+    const t = document.createElement("span");
+    t.className = "tag";
+    t.textContent = w;
+    const x = document.createElement("button");
+    x.textContent = "×"; x.title = "Retirer";
+    x.onclick = (e) => { e.stopPropagation(); state.dictionary.vocabulary.splice(i, 1); renderTags(); sendDictionary(true); };
+    t.appendChild(x);
+    box.insertBefore(t, input);
+  });
+}
+$("#tags").addEventListener("click", () => $("#tag-input").focus());
+$("#tag-input").addEventListener("keydown", (e) => {
+  const input = e.target;
+  if ((e.key === "Enter" || e.key === ",") && input.value.trim()) {
+    e.preventDefault();
+    for (const w of input.value.split(",").map((s) => s.trim()).filter(Boolean)) {
+      if (!state.dictionary.vocabulary.some((v) => v.toLowerCase() === w.toLowerCase()))
+        state.dictionary.vocabulary.push(w);
+    }
+    input.value = "";
+    renderTags(); sendDictionary(true);
+  } else if (e.key === "Backspace" && !input.value && state.dictionary.vocabulary.length) {
+    state.dictionary.vocabulary.pop(); renderTags(); sendDictionary(true);
+  }
+});
+
+function renderRules(focusLast) {
+  const body = $("#rules");
+  body.innerHTML = "";
+  state.dictionary.replacements.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.className = "rule";
+    const cell = (key, ph) => {
+      const td = document.createElement("td");
+      const inp = document.createElement("input");
+      inp.value = r[key]; inp.placeholder = ph;
+      inp.addEventListener("input", () => { r[key] = inp.value; sendDictionary(false); });
+      td.appendChild(inp);
+      return td;
+    };
+    tr.appendChild(cell("from", "ex. relancie"));
+    const arrow = document.createElement("td"); arrow.className = "arrow"; arrow.textContent = "→";
+    tr.appendChild(arrow);
+    tr.appendChild(cell("to", "ex. Relansy"));
+    const del = document.createElement("td"); del.className = "del";
+    const b = document.createElement("button"); b.className = "icon-btn"; b.textContent = "✕"; b.title = "Supprimer";
+    b.onclick = () => { state.dictionary.replacements.splice(i, 1); renderRules(); sendDictionary(true); };
+    del.appendChild(b); tr.appendChild(del);
+    body.appendChild(tr);
+  });
+  $("#rules-empty").hidden = state.dictionary.replacements.length > 0;
+  if (focusLast) body.querySelector("tr:last-child input")?.focus();
+}
+$("#add-rule").addEventListener("click", () => {
+  state.dictionary.replacements.push({ from: "", to: "" });
+  renderRules(true);
+});
+
+// ── Données envoyées par Vokal ──
+window.vokal = {
+  load(s) {
+    state = s;
+    fillSelect($("#language"), s.languages, s.config.language);
+    fillSelect($("#model"), s.models.map((m) => ({ id: m.id, label: m.label + (m.installed ? "" : " — à télécharger") })), s.config.model);
+    fillSelect($("#activation"), s.activations, s.config.activation);
+    for (const f of ["live_preview", "sounds", "launch_at_login"]) $("#" + f).checked = !!s.config[f];
+    renderTags(); renderRules();
+    this.permissions(s.permissions);
+    $("#version").textContent = "Version " + s.version;
+  },
+  permissions(p) {
+    const ok = p.accessibility;
+    $("#acc-status").innerHTML = `<span class="dot ${ok ? "" : "bad"}"></span>${ok ? "Autorisé" : "À autoriser"}`;
+    $("#perm-badge").hidden = ok;
+  },
+  config(c) {
+    state.config = c;
+    for (const f of cfgFields) {
+      const el = $("#" + f);
+      el.type === "checkbox" ? (el.checked = !!c[f]) : (el.value = c[f]);
+    }
+  },
+};
+send({ type: "ready" });
+</script>
+</body>
+</html>

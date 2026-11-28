@@ -14,7 +14,7 @@ use anyhow::Result;
 
 use crate::audio::{self, AudioTap, Recording, WHISPER_SAMPLE_RATE};
 use crate::models::{self, WhisperModel};
-use crate::postprocess;
+use crate::postprocess::{self, Replacement};
 use crate::transcriber::{Options, Pass, Transcriber};
 
 /// Intervalle entre deux passes pendant l'enregistrement.
@@ -141,7 +141,7 @@ fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent
                         tracing::warn!("Aperçu : {e:#}");
                     } else if s.preview {
                         notify(EngineEvent::Preview {
-                            committed: s.committed.clone(),
+                            committed: postprocess::clean(&s.committed, &s.replacements),
                             tentative: s.tentative.clone(),
                         });
                     }
@@ -238,6 +238,14 @@ struct Session {
     committed_at: usize,
     committed: String,
     tentative: String,
+    replacements: Vec<Replacement>,
+}
+
+fn compile(pairs: &[(String, String)]) -> Vec<Replacement> {
+    pairs
+        .iter()
+        .filter_map(|(a, b)| Replacement::new(a, b))
+        .collect()
 }
 
 impl Session {
@@ -245,6 +253,7 @@ impl Session {
         Self {
             sample_rate: tap.sample_rate,
             tap: Some(tap),
+            replacements: compile(&options.replacements),
             options,
             preview,
             native: Vec::new(),
@@ -265,6 +274,7 @@ impl Session {
             committed_at: 0,
             committed: String::new(),
             tentative: String::new(),
+            replacements: Vec::new(),
         }
     }
 
@@ -337,7 +347,7 @@ impl Session {
                     fast: true,
                 },
             )?;
-            self.tentative = postprocess::clean(&draft.text, &[]);
+            self.tentative = postprocess::clean(&draft.text, &self.replacements);
         }
         Ok(())
     }
@@ -357,7 +367,7 @@ impl Session {
             )?;
             append(&mut self.committed, &postprocess::clean(&tail.text, &[]));
         }
-        Ok(postprocess::clean(&self.committed, &[]))
+        Ok(postprocess::clean(&self.committed, &self.replacements))
     }
 }
 

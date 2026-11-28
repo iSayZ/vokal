@@ -2,7 +2,9 @@
 
 pub mod app;
 pub mod audio;
+pub mod autostart;
 pub mod config;
+pub mod dictionary;
 pub mod engine;
 pub mod hotkey;
 pub mod models;
