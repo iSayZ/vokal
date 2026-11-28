@@ -209,6 +209,15 @@ fn ollama_state() -> serde_json::Value {
     })
 }
 
+/// Vrai si Ollama tourne et que `model` est téléchargé.
+fn ai_ready(model: &str) -> bool {
+    vokal::enhance::installed_models().is_some_and(|models| {
+        models
+            .iter()
+            .any(|m| m == model || *m == format!("{model}:latest"))
+    })
+}
+
 /// État complet envoyé à la page de réglages.
 fn settings_state(
     cfg: &Config,
@@ -490,6 +499,8 @@ fn main() -> Result<()> {
     let mut settings: Option<SettingsWindow> = None;
     let mut onboarding: Option<SettingsWindow> = None;
     let mut onboarding_pushed = String::new();
+    // Onglet à afficher quand la page de réglages aura fini de charger.
+    let mut pending_tab: Option<&'static str> = None;
     let mut accessibility_prompted = false;
     let mut tap_running = false;
     let mut last_status = Status::Starting;
@@ -573,7 +584,25 @@ fn main() -> Result<()> {
                     Action::Activation(m) => new.activation = m.id().into(),
                     Action::TogglePreview => new.live_preview = ui.preview.is_checked(),
                     Action::ToggleSounds => new.sounds = ui.sounds.is_checked(),
-                    Action::ToggleRewrite => new.ai_rewrite = ui.rewrite.is_checked(),
+                    Action::ToggleRewrite => {
+                        let on = ui.rewrite.is_checked();
+                        // Pas encore installée : on guide vers la mise en route.
+                        if on && !ai_ready(&cfg.ai_model) {
+                            ui.rewrite.set_checked(false);
+                            match &settings {
+                                Some(s) => {
+                                    s.call("tab", &json!("ai"));
+                                    s.focus();
+                                }
+                                None => {
+                                    pending_tab = Some("ai");
+                                    open_settings(&mut settings, target, &send);
+                                }
+                            }
+                            return;
+                        }
+                        new.ai_rewrite = on;
+                    }
                     Action::OpenSettings => {
                         open_settings(&mut settings, target, &send);
                         return;
@@ -596,6 +625,9 @@ fn main() -> Result<()> {
                 Message::Ready => {
                     if let Some(s) = &settings {
                         s.call("load", &settings_state(&cfg, &dict, &history, tap_running));
+                        if let Some(tab) = pending_tab.take() {
+                            s.call("tab", &json!(tab));
+                        }
                     }
                 }
                 Message::Config { config: new } => {
@@ -640,6 +672,14 @@ fn main() -> Result<()> {
                         };
                         send(AppEvent::Pull(done));
                     });
+                }
+                Message::OllamaDelete { model } => {
+                    if let Err(e) = vokal::enhance::delete(&model) {
+                        tracing::error!("Suppression du modèle d'IA : {e:#}");
+                    }
+                    if let Some(s) = &settings {
+                        s.call("ollama", &ollama_state());
+                    }
                 }
                 // Messages propres à l'assistant.
                 Message::RequestMicrophone | Message::Hotkey { .. } | Message::Finish { .. } => {}

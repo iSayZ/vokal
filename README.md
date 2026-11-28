@@ -47,6 +47,8 @@ Tout se fait depuis Réglages › **IA locale**, sans Terminal :
 2. **Télécharger le modèle d'IA** (qwen3:4b-instruct, 2,5 Go) depuis Vokal, avec barre de progression ;
 3. activer « Reformuler le texte avec l'IA » (ou depuis le menu de l'icône).
 
+La section **Modèles conseillés** propose les modèles testés sur la reformulation en français (`tools/eval_rewrite.py`) : **Qwen3 4B Instruct** (recommandé, 2,5 Go, ~0,5 s) et **Qwen3 8B** (plus soigné, 5,2 Go, ~1 s, Mac 16 Go). Téléchargement, choix et suppression se font en un clic. Llama 3.2 3B, Mistral 7B et Gemma 3 4B ont été écartés (commentaires ajoutés, fautes, sens modifié). Cocher « Reformuler » dans le menu de l'icône sans IA installée ouvre directement cet onglet.
+
 (Équivalent en ligne de commande : `brew install ollama && brew services start ollama && ollama pull qwen3:4b-instruct`.) Ajoute ~0,5 s par dictée ; si Ollama ne répond pas, le texte est collé sans reformulation.
 
 > Un mode « correction seule » (homophones vert/verre…) a été évalué puis écarté : Whisper les gère déjà en contexte, et un petit modèle ajoutait des fautes. Bancs d'essai : `tools/eval_enhance.py`, `tools/eval_rewrite.py`.

@@ -189,6 +189,16 @@ pub fn pull(model: &str, on_progress: impl Fn(Option<f32>, &str)) -> Result<()> 
     bail!("Téléchargement interrompu")
 }
 
+/// Supprime `model` d'Ollama (libère l'espace disque).
+pub fn delete(model: &str) -> Result<()> {
+    agent(Duration::from_secs(10))
+        .delete(&format!("{OLLAMA_URL}/api/delete"))
+        .force_send_body()
+        .send_json(json!({ "model": model }))
+        .context("Ollama ne répond pas")?;
+    Ok(())
+}
+
 /// Précharge le modèle en mémoire (première amélioration plus rapide).
 pub fn warm_up(model: &str) {
     let body = json!({ "model": model, "keep_alive": "15m" });
@@ -223,7 +233,18 @@ mod tests {
     #[ignore]
     fn pull_existing_model() {
         let steps = std::cell::RefCell::new(Vec::new());
-        pull(DEFAULT_MODEL, |f, st| steps.borrow_mut().push((f, st.to_string()))).unwrap();
+        pull(DEFAULT_MODEL, |f, st| {
+            steps.borrow_mut().push((f, st.to_string()))
+        })
+        .unwrap();
         assert_eq!(steps.borrow().last().unwrap().1, "success");
+    }
+
+    /// Nécessite Ollama et une copie jetable : `ollama cp qwen3:4b-instruct vokal-test`.
+    #[test]
+    #[ignore]
+    fn delete_model() {
+        delete("vokal-test").unwrap();
+        assert!(!installed_models().unwrap().iter().any(|m| m.starts_with("vokal-test")));
     }
 }

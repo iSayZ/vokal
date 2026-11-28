@@ -83,6 +83,10 @@ pub enum Message {
     OllamaPull {
         model: String,
     },
+    /// Réglages : supprimer un modèle d'Ollama.
+    OllamaDelete {
+        model: String,
+    },
 }
 
 pub struct SettingsWindow {
