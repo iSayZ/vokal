@@ -19,6 +19,8 @@ pub struct Options {
     pub vocabulary: Vec<String>,
     /// Remplacements (de, vers) appliqués au texte final.
     pub replacements: Vec<(String, String)>,
+    /// Modèle Ollama pour reformuler le texte final (`None` = désactivé).
+    pub rewrite_model: Option<String>,
 }
 
 /// Réglages propres à un appel.

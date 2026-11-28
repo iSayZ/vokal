@@ -50,6 +50,7 @@ enum Action {
     Activation(ActivationMode),
     TogglePreview,
     ToggleSounds,
+    ToggleRewrite,
     OpenSettings,
     Quit,
 }
@@ -72,6 +73,7 @@ struct MenuUi {
     activations: Radio,
     preview: CheckMenuItem,
     sounds: CheckMenuItem,
+    rewrite: CheckMenuItem,
 }
 
 impl MenuUi {
@@ -81,6 +83,7 @@ impl MenuUi {
         self.activations.select(&cfg.activation);
         self.preview.set_checked(cfg.live_preview);
         self.sounds.set_checked(cfg.sounds);
+        self.rewrite.set_checked(cfg.ai_rewrite);
     }
 }
 
@@ -145,6 +148,11 @@ fn apply_config(cfg: &mut Config, new: Config, controller: &mut Controller, ui: 
     {
         tracing::error!("Lancement au démarrage : {e:#}");
     }
+    let rewrite = new.rewrite_model();
+    if rewrite.is_some() && rewrite != controller.options.rewrite_model {
+        warm_up_ai(rewrite.clone());
+    }
+    controller.options.rewrite_model = rewrite;
     controller.options.language = new.language_code();
     controller.mode = new.activation_mode();
     controller.live_preview = new.live_preview;
@@ -154,6 +162,13 @@ fn apply_config(cfg: &mut Config, new: Config, controller: &mut Controller, ui: 
     ui.sync(cfg);
 }
 
+/// Précharge le modèle d'IA en arrière-plan (première reformulation rapide).
+fn warm_up_ai(model: Option<String>) {
+    if let Some(m) = model {
+        std::thread::spawn(move || vokal::enhance::warm_up(&m));
+    }
+}
+
 fn apply_dictionary(dict: &Dictionary, controller: &mut Controller) {
     controller.options.vocabulary = dict.vocabulary.clone();
     controller.options.replacements = dict.pairs();
@@ -161,6 +176,7 @@ fn apply_dictionary(dict: &Dictionary, controller: &mut Controller) {
 
 /// État complet envoyé à la page de réglages.
 fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde_json::Value {
+    let ollama = vokal::enhance::installed_models();
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "config": cfg,
@@ -178,6 +194,11 @@ fn settings_state(cfg: &Config, dict: &Dictionary, accessibility: bool) -> serde
         "activations": ActivationMode::ALL.iter()
             .map(|m| json!({ "id": m.id(), "label": m.label() }))
             .collect::<Vec<_>>(),
+        "ollama": {
+            "running": ollama.is_some(),
+            "models": ollama.unwrap_or_default(),
+            "default_model": vokal::enhance::DEFAULT_MODEL,
+        },
         "permissions": {
             "accessibility": accessibility,
             "microphone": permissions::microphone_status() == permissions::Microphone::Authorized,
@@ -265,12 +286,14 @@ fn main() -> Result<()> {
         engine,
         Options {
             language: cfg.language_code(),
+            rewrite_model: cfg.rewrite_model(),
             ..Default::default()
         },
     );
     controller.mode = cfg.activation_mode();
     controller.live_preview = cfg.live_preview;
     apply_dictionary(&dict, &mut controller);
+    warm_up_ai(cfg.rewrite_model());
 
     // ── Menu de la barre des menus ──
     let mut actions: HashMap<MenuId, Action> = HashMap::new();
@@ -316,6 +339,11 @@ fn main() -> Result<()> {
             Action::TogglePreview,
         ),
         sounds: check("Sons", cfg.sounds, Action::ToggleSounds),
+        rewrite: check(
+            "Reformuler avec l'IA locale",
+            cfg.ai_rewrite,
+            Action::ToggleRewrite,
+        ),
     };
 
     let mut item = |label: &str, action: Action| {
@@ -341,6 +369,7 @@ fn main() -> Result<()> {
         &submenu("Langue", &ui.languages)?,
         &submenu("Modèle", &ui.models)?,
         &submenu("Activation (⌥ droite)", &ui.activations)?,
+        &ui.rewrite,
         &ui.preview,
         &ui.sounds,
         &PredefinedMenuItem::separator(),
@@ -419,6 +448,7 @@ fn main() -> Result<()> {
                     Action::Activation(m) => new.activation = m.id().into(),
                     Action::TogglePreview => new.live_preview = ui.preview.is_checked(),
                     Action::ToggleSounds => new.sounds = ui.sounds.is_checked(),
+                    Action::ToggleRewrite => new.ai_rewrite = ui.rewrite.is_checked(),
                     Action::OpenSettings => {
                         open_settings(&mut settings, target, &send);
                         return;
@@ -521,6 +551,9 @@ fn main() -> Result<()> {
                 message = Some((e.clone(), Instant::now()));
             }
             last_status = status.clone();
+        }
+        if let Some(n) = controller.notice.take() {
+            message = Some((n, Instant::now()));
         }
         if message
             .as_ref()

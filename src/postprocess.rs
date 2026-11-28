@@ -107,3 +107,44 @@ fn capitalize_first(s: &str) -> String {
         None => String::new(),
     }
 }
+
+/// Mots courants qu'un nouveau morceau commence par erreur avec une majuscule
+/// (Whisper capitalise le début de chaque morceau, même en pleine phrase).
+const COMMON_WORDS: &[&str] = &[
+    "j", "je", "tu", "l", "d", "c", "qu", "s", "n", "il", "elle", "on", "nous", "vous", "ils",
+    "elles", "le", "la", "les", "un", "une", "des", "de", "du", "au", "aux", "et", "mais", "ou",
+    "donc", "or", "car", "puis", "alors", "que", "qui", "quand", "pour", "par", "avec", "sans",
+    "dans", "en", "sur", "ce", "cette", "ces", "ça", "se", "si", "y", "à", "comme", "parce",
+    "même", "aussi", "après", "avant",
+];
+
+/// Ajoute un morceau de transcription à la suite du texte déjà dicté.
+pub fn join_chunk(acc: &mut String, chunk: &str) {
+    let chunk = chunk.trim();
+    if chunk.is_empty() {
+        return;
+    }
+    if acc.is_empty() {
+        acc.push_str(chunk);
+        return;
+    }
+    let mid_sentence = !acc.trim_end().ends_with(['.', '!', '?', '…', ':']);
+    let first_word: String = chunk
+        .chars()
+        .take_while(|c| c.is_alphabetic() || *c == '\'')
+        .collect::<String>()
+        .split('\'')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    acc.push(' ');
+    if mid_sentence && COMMON_WORDS.contains(&first_word.as_str()) {
+        let mut chars = chunk.chars();
+        if let Some(c) = chars.next() {
+            acc.extend(c.to_lowercase());
+            acc.push_str(chars.as_str());
+            return;
+        }
+    }
+    acc.push_str(chunk);
+}

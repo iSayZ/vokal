@@ -1,6 +1,6 @@
 [package]
 name = "vokal"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 
 [dependencies]
@@ -26,6 +26,6 @@ toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tray-icon = "0.27.0"
-ureq = "3.5.2"
+ureq = { version = "3.5.2", features = ["json"] }
 whisper-rs = { version = "0.16.0", features = ["metal"] }
 wry = "0.58.2"

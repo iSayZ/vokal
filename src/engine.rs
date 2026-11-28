@@ -21,6 +21,8 @@ use crate::transcriber::{Options, Pass, Transcriber};
 const TICK: Duration = Duration::from_millis(700);
 /// Silence après la parole qui marque la fin d'un morceau.
 const PAUSE_SECS: f32 = 0.7;
+/// Délai maximal de la reformulation par l'IA locale.
+const REWRITE_TIMEOUT: Duration = Duration::from_secs(8);
 /// Taille maximale d'un morceau (Whisper travaille sur des fenêtres de 30 s).
 const MAX_CHUNK_SECS: f32 = 24.0;
 
@@ -43,6 +45,8 @@ pub enum EngineEvent {
         text: String,
         millis: u128,
     },
+    /// Information non bloquante à afficher (ex. IA indisponible).
+    Notice(String),
     Error(String),
 }
 
@@ -163,8 +167,17 @@ fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent
                     continue;
                 };
                 let started = Instant::now();
+                let rewrite = s.options.rewrite_model.clone();
+                let vocabulary = s.options.vocabulary.clone();
+                let replacements = compile(&s.options.replacements);
                 match s.finish(t, recording) {
                     Ok(text) => {
+                        let text = match rewrite {
+                            Some(model) if !text.is_empty() => {
+                                rewrite_or_keep(text, model, vocabulary, &replacements, &notify)
+                            }
+                            _ => text,
+                        };
                         let millis = started.elapsed().as_millis();
                         tracing::info!("Texte final en {millis} ms : {text:?}");
                         notify(EngineEvent::Transcribed { text, millis });
@@ -177,6 +190,32 @@ fn run(model: WhisperModel, rx: mpsc::Receiver<Cmd>, notify: impl Fn(EngineEvent
                 drop(transcriber.take()); // libère la mémoire avant de charger l'autre
                 transcriber = load_or_report(m, &notify);
             }
+        }
+    }
+}
+
+/// Reformule avec l'IA locale ; garde le texte de Whisper en cas de problème.
+fn rewrite_or_keep(
+    text: String,
+    model: String,
+    vocabulary: Vec<String>,
+    replacements: &[Replacement],
+    notify: &impl Fn(EngineEvent),
+) -> String {
+    let t = Instant::now();
+    let settings = crate::enhance::Settings { model, vocabulary };
+    match crate::enhance::enhance(&text, &settings, REWRITE_TIMEOUT) {
+        Ok(out) => {
+            tracing::info!("Reformulé en {} ms", t.elapsed().as_millis());
+            // Les remplacements du dictionnaire ont le dernier mot.
+            postprocess::clean(&out, replacements)
+        }
+        Err(e) => {
+            tracing::warn!("Reformulation ignorée : {e:#}");
+            notify(EngineEvent::Notice(
+                "IA locale indisponible — texte collé sans reformulation".into(),
+            ));
+            text
         }
     }
 }
@@ -391,11 +430,5 @@ fn best_cut(segments: &[(f32, f32)]) -> Option<f32> {
 }
 
 fn append(acc: &mut String, text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    if !acc.is_empty() {
-        acc.push(' ');
-    }
-    acc.push_str(text);
+    postprocess::join_chunk(acc, text);
 }

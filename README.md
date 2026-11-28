@@ -9,6 +9,7 @@ Maintiens **⌥ droite**, parle, relâche : ta voix est transcrite sur ton Mac p
 - ⚡ **Rapide** — le texte arrive environ 1 s après la fin de la dictée, même après plusieurs minutes de parole.
 - 👀 **Aperçu en direct** — une fenêtre flottante montre ce que tu dis pendant que tu parles.
 - 📖 **Dictionnaire perso** — noms propres, jargon et corrections automatiques.
+- ✨ **Reformulation par IA locale** (option) — enlève les « euh, du coup, en fait » et rend le texte propre, via [Ollama](https://ollama.com), sans rien envoyer sur Internet.
 - 🇫🇷 Optimisé pour le français ; anglais, espagnol, allemand, italien ou détection automatique.
 
 ## Utilisation
@@ -33,6 +34,17 @@ Les réglages s'ouvrent depuis l'icône de la barre des menus › **Réglages…
 > **Sur un autre Mac** : Vokal est signé avec un certificat personnel, pas par Apple. La première fois, fais **clic droit › Ouvrir** sur l'app (ou Réglages Système › Confidentialité et sécurité › « Ouvrir quand même »).
 
 Prérequis : Mac Apple Silicon (M1 ou plus récent), macOS 13 ou plus, ~2 Go de mémoire libre.
+
+## Reformulation par IA locale (optionnel)
+
+```bash
+brew install ollama && brew services start ollama
+ollama pull qwen3:4b-instruct   # 2,5 Go
+```
+
+Puis Réglages › **IA locale** › « Reformuler le texte avec l'IA » (ou depuis le menu de l'icône). Ajoute ~0,5 s par dictée ; si Ollama ne répond pas, le texte est collé sans reformulation.
+
+> Un mode « correction seule » (homophones vert/verre…) a été évalué puis écarté : Whisper les gère déjà en contexte, et un petit modèle ajoutait des fautes. Bancs d'essai : `tools/eval_enhance.py`, `tools/eval_rewrite.py`.
 
 ## Fichiers
 

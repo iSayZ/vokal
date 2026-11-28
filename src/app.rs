@@ -67,6 +67,8 @@ pub struct Controller {
     preview: (String, String),
     levels: VecDeque<f32>,
     recording_started: Option<Instant>,
+    /// Information à afficher une fois dans la fenêtre flottante.
+    pub notice: Option<String>,
 }
 
 impl Controller {
@@ -86,6 +88,7 @@ impl Controller {
             preview: (String::new(), String::new()),
             levels: VecDeque::from(vec![0.0; LEVEL_HISTORY]),
             recording_started: None,
+            notice: None,
         }
     }
 
@@ -224,6 +227,7 @@ impl Controller {
                     self.fail(format!("Collage impossible : {e:#}"));
                 }
             }
+            EngineEvent::Notice(msg) => self.notice = Some(msg),
             EngineEvent::Error(msg) => {
                 if self.pending > 0 {
                     self.pending -= 1;

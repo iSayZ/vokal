@@ -124,6 +124,10 @@
   .about svg { width: 108px; height: 108px; }
   .about h1 { margin-top: 14px; font-size: 26px; }
 
+  code { font: 11.5px ui-monospace, Menlo, monospace; background: var(--hover); padding: 1px 5px; border-radius: 4px;
+    -webkit-user-select: text; user-select: text; }
+  .example .label { font-size: 13px; }
+  .example small { text-transform: uppercase; letter-spacing: .5px; margin: 0 0 3px; }
   #toast { position: fixed; right: 18px; bottom: 16px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; color: var(--muted); font-size: 12px; opacity: 0;
     transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
@@ -160,6 +164,7 @@
   </div>
   <button data-tab="general" class="active"><span class="ico">⚙︎</span>Général</button>
   <button data-tab="dictionary"><span class="ico">📖</span>Dictionnaire</button>
+  <button data-tab="ai"><span class="ico">✨</span>IA locale</button>
   <button data-tab="permissions"><span class="ico">🔒</span>Autorisations<span class="badge" id="perm-badge" hidden>!</span></button>
   <div class="spacer"></div>
   <button data-tab="about"><span class="ico">ⓘ</span>À propos</button>
@@ -233,6 +238,35 @@
       <button class="add" id="add-rule">＋ Ajouter un remplacement</button>
     </div>
     <p class="hint">Sans tenir compte des majuscules, en mots entiers. Exemple : « point com » → « .com », « arobase » → « @ ».</p>
+  </section>
+
+  <!-- ── IA locale ── -->
+  <section id="ai">
+    <h1>IA locale</h1>
+    <p class="lead">Reformule ta dictée en texte propre : sans « euh », « du coup », « en fait », avec des phrases fluides. Le sens, le ton et tes noms propres sont conservés. Tout reste sur ton Mac (via Ollama).</p>
+
+    <div class="card">
+      <div class="row">
+        <div class="label">Reformuler le texte avec l'IA<small>Ajoute environ 0,5 s par dictée. Aussi accessible depuis le menu de l'icône.</small></div>
+        <label class="switch"><input type="checkbox" id="ai_rewrite"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="label">Modèle<small>Un petit modèle « instruct » suffit et reste rapide.</small></div>
+        <select id="ai_model"></select>
+      </div>
+      <div class="row">
+        <div class="label">Ollama<small id="ollama-hint"></small></div>
+        <span class="status" id="ollama-status"></span>
+        <button class="btn" id="ollama-refresh">Vérifier</button>
+      </div>
+    </div>
+
+    <h2>Exemple</h2>
+    <div class="card example">
+      <div class="row"><div class="label"><small>Dicté</small>Euh salut Julie, du coup je voulais te dire que, en fait, le rendez-vous de demain il est décalé, euh, à jeudi, voilà, à la même heure du coup.</div></div>
+      <div class="row"><div class="label"><small>Reformulé</small>Salut Julie, je voulais te dire que le rendez-vous de demain est décalé à jeudi, à la même heure.</div></div>
+    </div>
+    <p class="hint">Si Ollama ne répond pas, Vokal colle le texte non reformulé : la dictée n'est jamais bloquée.</p>
   </section>
 
   <!-- ── Autorisations ── -->
@@ -310,7 +344,7 @@ function fillSelect(el, items, value) {
 }
 
 // ── Général ──
-const cfgFields = ["language", "model", "activation", "live_preview", "sounds", "launch_at_login"];
+const cfgFields = ["language", "model", "activation", "live_preview", "sounds", "launch_at_login", "ai_rewrite", "ai_model"];
 function sendConfig() {
   const c = { ...state.config };
   for (const f of cfgFields) {
@@ -388,6 +422,7 @@ function renderRules(focusLast) {
   $("#rules-empty").hidden = state.dictionary.replacements.length > 0;
   if (focusLast) body.querySelector("tr:last-child input")?.focus();
 }
+$("#ollama-refresh").addEventListener("click", () => send({ type: "ready" }));
 $("#add-rule").addEventListener("click", () => {
   state.dictionary.replacements.push({ from: "", to: "" });
   renderRules(true);
@@ -400,7 +435,8 @@ window.vokal = {
     fillSelect($("#language"), s.languages, s.config.language);
     fillSelect($("#model"), s.models.map((m) => ({ id: m.id, label: m.label + (m.installed ? "" : " — à télécharger") })), s.config.model);
     fillSelect($("#activation"), s.activations, s.config.activation);
-    for (const f of ["live_preview", "sounds", "launch_at_login"]) $("#" + f).checked = !!s.config[f];
+    for (const f of ["live_preview", "sounds", "launch_at_login", "ai_rewrite"]) $("#" + f).checked = !!s.config[f];
+    this.ollama(s.ollama, s.config.ai_model);
     renderTags(); renderRules();
     this.permissions(s.permissions);
     $("#version").textContent = "Version " + s.version;
@@ -410,6 +446,19 @@ window.vokal = {
     $("#acc-status").innerHTML = status(p.accessibility);
     $("#mic-status").innerHTML = status(p.microphone);
     $("#perm-badge").hidden = p.accessibility && p.microphone;
+  },
+  ollama(o, current) {
+    const models = [...o.models];
+    if (current && !models.includes(current)) models.unshift(current);
+    fillSelect($("#ai_model"), models.map((m) => ({
+      id: m, label: m + (o.models.includes(m) ? "" : " — non installé"),
+    })), current);
+    const ok = o.running && o.models.includes(current);
+    $("#ollama-status").innerHTML = `<span class="dot ${ok ? "" : "bad"}"></span>${
+      !o.running ? "Non détecté" : ok ? "Prêt" : "Modèle manquant"}`;
+    $("#ollama-hint").innerHTML = !o.running
+      ? "Installe et lance Ollama : <code>brew install ollama && brew services start ollama</code>"
+      : ok ? "Détecté sur ce Mac." : `Télécharge le modèle : <code>ollama pull ${current}</code>`;
   },
   config(c) {
     state.config = c;

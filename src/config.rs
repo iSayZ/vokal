@@ -33,6 +33,10 @@ pub struct Config {
     pub sounds: bool,
     /// Lancer Vokal à l'ouverture de session.
     pub launch_at_login: bool,
+    /// Reformuler le texte avec une IA locale (Ollama).
+    pub ai_rewrite: bool,
+    /// Modèle Ollama utilisé pour la reformulation.
+    pub ai_model: String,
 }
 
 impl Default for Config {
@@ -44,6 +48,8 @@ impl Default for Config {
             live_preview: true,
             sounds: true,
             launch_at_login: false,
+            ai_rewrite: false,
+            ai_model: crate::enhance::DEFAULT_MODEL.into(),
         }
     }
 }
@@ -82,6 +88,10 @@ impl Config {
 
     pub fn language_code(&self) -> Option<String> {
         (self.language != "auto").then(|| self.language.clone())
+    }
+
+    pub fn rewrite_model(&self) -> Option<String> {
+        self.ai_rewrite.then(|| self.ai_model.clone())
     }
 
     pub fn activation_mode(&self) -> ActivationMode {

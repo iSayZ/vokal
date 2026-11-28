@@ -20,6 +20,7 @@ struct Args {
     repeat: usize,
     file: Option<String>,
     live: bool,
+    rewrite: Option<String>,
 }
 
 fn parse_args() -> Result<Args> {
@@ -31,6 +32,7 @@ fn parse_args() -> Result<Args> {
         repeat: 1,
         file: None,
         live: false,
+        rewrite: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -57,6 +59,7 @@ fn parse_args() -> Result<Args> {
             }
             "--file" => args.file = it.next(),
             "--live" => args.live = true,
+            "--rewrite" => args.rewrite = Some(vokal::enhance::DEFAULT_MODEL.into()),
             "--repeat" => args.repeat = it.next().and_then(|n| n.parse().ok()).unwrap_or(1),
             "-h" | "--help" => {
                 println!(
@@ -245,6 +248,7 @@ fn simulate_live(path: &str, args: &Args) -> Result<()> {
     let opts = Options {
         language: args.language.clone(),
         vocabulary: args.vocabulary.clone(),
+        rewrite_model: args.rewrite.clone(),
         ..Default::default()
     };
     engine.start(

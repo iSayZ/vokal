@@ -1,4 +1,4 @@
-use vokal::postprocess::{Replacement, clean};
+use vokal::postprocess::{Replacement, clean, join_chunk};
 
 fn r(pairs: &[(&str, &str)]) -> Vec<Replacement> {
     pairs
@@ -47,4 +47,25 @@ fn applies_replacements_on_whole_words() {
 fn replacement_dollar_is_literal() {
     let reps = r(&[("dollars", "$")]);
     assert_eq!(clean("dix dollars", &reps), "Dix $");
+}
+
+#[test]
+fn join_chunk_lowercases_common_words_mid_sentence() {
+    let mut t = String::from("La réunion de demain,");
+    join_chunk(&mut t, "Elle est décalée.");
+    assert_eq!(t, "La réunion de demain, elle est décalée.");
+    // Après un point : majuscule conservée.
+    join_chunk(&mut t, "Elle commence à 9 h.");
+    assert_eq!(
+        t,
+        "La réunion de demain, elle est décalée. Elle commence à 9 h."
+    );
+    // Nom propre en pleine phrase : conservé.
+    let mut t = String::from("J'ai appelé");
+    join_chunk(&mut t, "Julie hier");
+    assert_eq!(t, "J'ai appelé Julie hier");
+    // Élision : « J'ai » → « j'ai ».
+    let mut t = String::from("Bon,");
+    join_chunk(&mut t, "J'ai fini");
+    assert_eq!(t, "Bon, j'ai fini");
 }

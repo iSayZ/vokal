@@ -228,7 +228,7 @@ Chaque jalon se termine par une démo qui marche.
 
 ## 6. Feuille de route après la V1
 
-- **V2 :** historique des transcriptions (SQLite, recherche, recopier) ; mise en forme par IA locale via **Ollama** (supprimer les « euh », reformuler, ton pro, avec des prompts personnalisables) ; choix du micro ; libérer le modèle de la mémoire après une période d'inactivité ; raccourci configurable.
+- **V2 :** ✅ reformulation par IA locale (Ollama, qwen3:4b-instruct, option) — la « correction seule » a été testée et écartée (Whisper gère déjà les homophones, le petit modèle ajoutait des fautes) ; historique des transcriptions (SQLite, recherche, recopier) ; mise en forme par IA locale via **Ollama** (supprimer les « euh », reformuler, ton pro, avec des prompts personnalisables) ; choix du micro ; libérer le modèle de la mémoire après une période d'inactivité ; raccourci configurable.
 - **V3 :** réglages par application, ou « Power Mode » (ex. dans Slack : ton familier ; dans Mail : formel ; dans VS Code : sans mise en forme) ; raccourci configurable.
 - **Plus tard :** modèles plus légers pour les Mac à 8 Go, transcription en direct pendant qu'on parle, commandes vocales (« nouvelle ligne », « point »).
 
