@@ -5,10 +5,15 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+core-foundation = "0.10.1"
+core-graphics = "0.25.0"
 cpal = "0.18.2"
 dirs = "7.0.0"
 hex = "0.4.3"
 hound = "3.5.1"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", features = ["NSPasteboard", "NSPasteboardItem", "NSSound"] }
+objc2-foundation = "0.3.2"
 regex = "1.13.2"
 rubato = "5.1.0"
 sha2 = "0.11.2"

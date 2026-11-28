@@ -1,7 +1,13 @@
 //! Vokal — cœur de la dictée : capture audio, modèles, transcription, post-traitement.
 
+pub mod app;
 pub mod audio;
+pub mod engine;
+pub mod hotkey;
 pub mod models;
+pub mod paste;
 pub mod paths;
+pub mod permissions;
 pub mod postprocess;
+pub mod sounds;
 pub mod transcriber;
