@@ -9,3 +9,15 @@ Maintiens **⌥ droite**, parle, relâche : le texte est transcrit sur ta machin
 - 📖 Dictionnaire perso pour les noms propres et le jargon.
 
 > 🚧 En cours de développement : voir [docs/PLAN.md](docs/PLAN.md).
+
+## Compiler et lancer
+
+Prérequis : Xcode, [Homebrew](https://brew.sh), puis `brew install rustup cmake && rustup default stable`.
+
+```bash
+./packaging/setup-signing.sh      # une seule fois : certificat « Vokal Dev »
+./packaging/build-app.sh          # → dist/Vokal.app
+./packaging/build-app.sh --install  # → /Applications/Vokal.app
+```
+
+La signature avec un certificat fixe permet à macOS de garder les autorisations (micro, accessibilité) d'un build à l'autre.
