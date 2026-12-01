@@ -32,13 +32,25 @@ Les réglages s'ouvrent depuis l'icône de la barre des menus › **Réglages…
 
 ## Installation
 
-1. Ouvre `Vokal-<version>.dmg` et glisse **Vokal** dans **Applications**.
-2. Lance Vokal : un **assistant de bienvenue** guide les autorisations (micro, accessibilité), le choix de la touche et un premier essai. Le modèle de transcription (≈ 550 Mo) se télécharge pendant ce temps, une seule fois.
-3. C'est prêt : maintiens ⌥ droite et parle. (L'assistant se relance depuis Réglages › À propos.)
-
-> **Sur un autre Mac** : un DMG produit avec un certificat *Developer ID* est notarisé par Apple et s'ouvre sans alerte (voir « Distribuer »). Signé avec le certificat local « Vokal Dev », il faut passer par Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
-
 Prérequis : Mac Apple Silicon (M1 ou plus récent), macOS 13 ou plus, ~2 Go de mémoire libre.
+
+Vokal n'est pas (encore) distribué en application prête à l'emploi : il se compile depuis les sources, en quelques minutes.
+
+1. Installe les outils : [Xcode](https://apps.apple.com/app/xcode/id497799835) (ou `xcode-select --install`), [Homebrew](https://brew.sh), puis :
+   ```bash
+   brew install rustup cmake && rustup default stable
+   ```
+2. Récupère le code et installe l'app :
+   ```bash
+   git clone https://github.com/iSayZ/vokal.git && cd vokal
+   ./packaging/setup-signing.sh        # une seule fois : crée un certificat local
+   ./packaging/build-app.sh --install  # compile et copie Vokal dans /Applications
+   ```
+   Le certificat local permet à macOS de conserver les autorisations (micro, accessibilité) quand tu mets Vokal à jour.
+3. Lance **Vokal** depuis Applications : un **assistant de bienvenue** guide les autorisations, le choix de la touche et un premier essai. Le modèle de transcription (≈ 550 Mo) se télécharge pendant ce temps, une seule fois.
+4. C'est prêt : maintiens ⌥ droite et parle. (L'assistant se relance depuis Réglages › À propos.)
+
+**Mettre à jour** : `git pull && ./packaging/build-app.sh --install`.
 
 ## Reformulation par IA locale (optionnel)
 
@@ -47,11 +59,9 @@ Tout se fait depuis Réglages › **IA locale**, sans Terminal :
 2. **Télécharger le modèle d'IA** (qwen3:4b-instruct, 2,5 Go) depuis Vokal, avec barre de progression ;
 3. activer « Reformuler le texte avec l'IA » (ou depuis le menu de l'icône).
 
-La section **Modèles conseillés** propose les modèles testés sur la reformulation en français (`tools/eval_rewrite.py`) : **Qwen3 4B Instruct** (recommandé, 2,5 Go, ~0,5 s) et **Qwen3 8B** (plus soigné, 5,2 Go, ~1 s, Mac 16 Go). Téléchargement, choix et suppression se font en un clic. Llama 3.2 3B, Mistral 7B et Gemma 3 4B ont été écartés (commentaires ajoutés, fautes, sens modifié). Cocher « Reformuler » dans le menu de l'icône sans IA installée ouvre directement cet onglet.
+La section **Modèles conseillés** propose les modèles testés sur la reformulation en français : **Qwen3 4B Instruct** (recommandé, 2,5 Go, ~0,5 s) et **Qwen3 8B** (plus soigné, 5,2 Go, ~1 s, Mac 16 Go). Téléchargement, choix et suppression se font en un clic. Cocher « Reformuler » dans le menu de l'icône sans IA installée ouvre directement cet onglet.
 
 (Équivalent en ligne de commande : `brew install ollama && brew services start ollama && ollama pull qwen3:4b-instruct`.) Ajoute ~0,5 s par dictée ; si Ollama ne répond pas, le texte est collé sans reformulation.
-
-> Un mode « correction seule » (homophones vert/verre…) a été évalué puis écarté : Whisper les gère déjà en contexte, et un petit modèle ajoutait des fautes. Bancs d'essai : `tools/eval_enhance.py`, `tools/eval_rewrite.py`.
 
 ## Fichiers
 
@@ -63,56 +73,10 @@ La section **Modèles conseillés** propose les modèles testés sur la reformul
 | `~/Library/Application Support/Vokal/models/` | Modèles Whisper et détecteur de voix |
 | `~/Library/Logs/Vokal/vokal.log` | Journal |
 
-## Développement
+## Désinstaller
 
-Prérequis : Xcode, [Homebrew](https://brew.sh), puis `brew install rustup cmake && rustup default stable`.
+Quitte Vokal depuis l'icône de la barre des menus, supprime `/Applications/Vokal.app`, puis le dossier `~/Library/Application Support/Vokal` (réglages et modèles) si tu veux tout effacer.
 
-```bash
-./packaging/setup-signing.sh        # une seule fois : certificat « Vokal Dev »
-./packaging/build-app.sh            # → dist/Vokal.app
-./packaging/build-app.sh --install  # → /Applications/Vokal.app
-./packaging/build-dmg.sh            # → dist/Vokal-<version>.dmg
-cargo test                          # tests
-```
+## Licence
 
-### Distribuer
-
-Avec un compte Apple Developer : crée un certificat **Developer ID Application** (Xcode › Réglages › Comptes › Gérer les certificats), puis une fois :
-
-```bash
-xcrun notarytool store-credentials vokal-notary --apple-id <Apple ID> --team-id <TEAMID> --password <mot de passe pour app>
-./packaging/build-dmg.sh   # signe avec Developer ID, notarise et agrafe le ticket Apple
-```
-
-Le mot de passe pour app se crée sur [account.apple.com](https://account.apple.com) › Connexion et sécurité. Les icônes de l'interface viennent de [Lucide](https://lucide.dev) (licence ISC).
-
-La signature avec un certificat fixe permet à macOS de conserver les autorisations (micro, accessibilité) d'un build à l'autre.
-
-### Tester le moteur sans l'interface
-
-```bash
-cargo run --release --bin vokal-cli -- 8                       # parle 8 s
-cargo run --release --bin vokal-cli -- 8 --vocab "Relansy"     # avec vocabulaire
-cargo run --release --bin vokal-cli -- --file audio.wav        # transcrit un fichier
-cargo run --release --bin vokal-cli -- --file audio.wav --live # rejoue en temps réel (aperçu + découpage)
-cargo run --release --bin vokal-cli -- --file audio.wav --live --idle 3  # + veille du modèle puis rechargement
-cargo run --release --bin vokal-cli -- --mics                  # liste les micros
-```
-
-### Architecture
-
-| Module | Rôle |
-|---|---|
-| `hotkey.rs` | Écoute globale du clavier (CGEventTap) : touche de dictée, Échap, combinaisons |
-| `app.rs` | Machine à états : maintenir / basculer → enregistrement → transcription → collage |
-| `audio.rs` | Capture micro (cpal), rééchantillonnage 16 kHz |
-| `engine.rs` | Thread de transcription : découpage aux pauses, aperçu, texte final, veille du modèle |
-| `transcriber.rs` | whisper.cpp + détecteur de voix Silero |
-| `postprocess.rs` | Anti-hallucinations, remplacements du dictionnaire |
-| `paste.rs` | Presse-papiers + ⌘V, restauration du presse-papiers d'origine |
-| `overlay.rs` | Fenêtre flottante (NSPanel non activant) |
-| `settings.rs` + `ui/settings.html` | Fenêtre de réglages (WebKit) |
-| `history.rs` | Historique optionnel des dernières dictées |
-| `config.rs`, `dictionary.rs`, `models.rs`, `autostart.rs`, `permissions.rs` | Réglages, dictionnaire, modèles, démarrage, autorisations |
-
-Le logo se régénère avec `python3 assets/logo/generate.py` puis `./packaging/make-icon.sh assets/logo/b-onde-v-nuit.svg`.
+[MIT](LICENSE). Les icônes de l'interface viennent de [Lucide](https://lucide.dev) (licence ISC) ; la transcription repose sur [whisper.cpp](https://github.com/ggerganov/whisper.cpp).
